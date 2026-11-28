@@ -1,0 +1,7 @@
+{
+  "name": "@qa/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Database schema and access (coming in a later sprint)"
+}

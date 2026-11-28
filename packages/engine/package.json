@@ -1,0 +1,28 @@
+{
+  "name": "@qa/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "QA test engine and the `qa` command line",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "qa": "./bin/qa.js"
+  },
+  "scripts": {
+    "qa": "node ./bin/qa.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@qa/shared": "*",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

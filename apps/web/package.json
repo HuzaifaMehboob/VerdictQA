@@ -1,0 +1,7 @@
+{
+  "name": "@qa/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web dashboard for the QA agent (coming in a later sprint)"
+}

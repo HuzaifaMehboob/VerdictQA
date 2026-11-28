@@ -1,0 +1,10 @@
+{
+  "name": "@qa/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "HTTP API for the QA agent (coming in a later sprint)",
+  "scripts": {
+    "hello": "node -e \"console.log('hello from @qa/api')\""
+  }
+}
