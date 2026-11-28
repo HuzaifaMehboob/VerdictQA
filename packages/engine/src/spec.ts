@@ -1,6 +1,7 @@
 import { format, resolveConfig } from 'prettier';
 import type { Ticket } from './jira';
 import type { Criterion } from './parse';
+import { taggedTitle } from './tags';
 
 /** Used when the output folder has no Prettier config of its own (matches this repo's). */
 const FALLBACK_STYLE = { singleQuote: true, trailingComma: 'all', printWidth: 100 } as const;
@@ -23,7 +24,7 @@ export async function buildSpecFile(
       if (code) return code;
       return [
         `// ${criterion.id} is vague, so no test was written: ${criterion.reason}`,
-        `test.fixme(${JSON.stringify(`${criterion.id}: ${criterion.text}`)}, async () => {});`,
+        `test.fixme(${JSON.stringify(taggedTitle({ ticketKey: ticket.key, criterionId: criterion.id }, criterion.text))}, async () => {});`,
       ].join('\n');
     })
     .join('\n\n');

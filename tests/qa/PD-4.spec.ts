@@ -3,21 +3,22 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('PD-4: Reject invalid names', () => {
-  test('AC1: adding a case-insensitive duplicate shows an error and adds nothing', async ({
+  test('[PD-4#AC1] shows a duplicate error and adds nothing when adding "milk" after "Milk"', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
 
     const input = page.getByLabel('Item name');
-    const addButton = page.getByRole('button', { name: 'Add' });
+    const addButton = page.getByRole('button', { name: 'Add', exact: true });
     const list = page.getByRole('list');
+    const items = list.getByRole('listitem');
 
     await input.fill('Milk');
     await expect(addButton).toBeEnabled();
     await addButton.click();
 
-    await expect(list.getByRole('listitem')).toHaveCount(1);
-    await expect(list.getByRole('listitem').first()).toContainText('Milk');
+    await expect(list.getByText('Milk', { exact: true })).toBeVisible();
+    await expect(items).toHaveCount(1);
 
     await input.fill('milk');
     await expect(addButton).toBeEnabled();
@@ -27,54 +28,47 @@ test.describe('PD-4: Reject invalid names', () => {
     await expect(error).toBeVisible();
     await expect(error).toHaveText('“milk” is already in the list.');
 
-    await expect(list.getByRole('listitem')).toHaveCount(1);
-    await expect(list.getByRole('listitem').first()).toContainText('Milk');
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toContainText('Milk');
+    await expect(list.getByText('milk', { exact: true })).toBeHidden();
 
     await page.screenshot({ path: testInfo.outputPath('AC1.png'), fullPage: true });
   });
 
-  test('AC2: extra spaces in a name are collapsed and trimmed when saved', async ({
+  test('[PD-4#AC2] saves an item with extra spaces collapsed and trimmed', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
-
-    const input = page.getByRole('textbox', { name: 'Item name' });
-    const addButton = page.getByRole('button', { name: 'Add' });
-    const list = page.getByRole('list');
-
+    const input = page.getByLabel('Item name');
     await input.fill('  Bread   rolls  ');
+    const addButton = page.getByRole('button', { name: 'Add' });
     await expect(addButton).toBeEnabled();
     await addButton.click();
-
+    const list = page.getByRole('list');
     const items = list.getByRole('listitem');
     await expect(items).toHaveCount(1);
-    await expect(items.first()).toContainText('Bread rolls');
-
-    const savedName = list.getByText('Bread rolls');
-    await expect(savedName).toBeVisible();
-    expect((await savedName.textContent())?.trim()).toBe('Bread rolls');
-
-    const itemText = await items.first().textContent();
-    expect(itemText).not.toContain('Bread   rolls');
-    expect(itemText).not.toContain('  Bread');
-
+    const name = items.first().getByText('Bread rolls', { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.textContent()).toBe('Bread rolls');
+    await expect(page.getByRole('alert')).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath('AC2.png'), fullPage: true });
   });
 
-  test('AC3: cannot type more than 60 characters in the input', async ({ page }, testInfo) => {
+  test('[PD-4#AC3] Input stops accepting characters after 60', async ({ page }, testInfo) => {
     await page.goto('/');
-    const input = page.getByRole('textbox', { name: 'Item name' });
+    const input = page.getByLabel('Item name');
     const sixty = 'a'.repeat(60);
     await input.fill(sixty);
     await expect(input).toHaveValue(sixty);
     await input.press('End');
     await input.pressSequentially('bcd');
     await expect(input).toHaveValue(sixty);
-    expect((await input.inputValue()).length).toBe(60);
     await page.screenshot({ path: testInfo.outputPath('AC3.png'), fullPage: true });
   });
 
-  test('AC4: Typing in the input hides a showing error', async ({ page }, testInfo) => {
+  test('[PD-4#AC4] error disappears when typing after a duplicate-name error', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/');
 
     const input = page.getByRole('textbox', { name: 'Item name' });
@@ -93,7 +87,8 @@ test.describe('PD-4: Reject invalid names', () => {
     await expect(error).toBeVisible();
     await expect(error).toContainText('“milk” is already in the list.');
 
-    await input.pressSequentially('x');
+    await input.press('End');
+    await input.pressSequentially('s');
 
     await expect(error).toBeHidden();
 

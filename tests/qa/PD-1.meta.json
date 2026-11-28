@@ -1,0 +1,36 @@
+{
+  "ticket": "PD-1",
+  "title": "Add item",
+  "hash": "07a6f455f97dd67bd84e9c74a6d285d190b450a202398a2755e8576c6a97e8e7",
+  "criteria": [
+    {
+      "id": "AC1",
+      "text": "Given I type a name and press Add, the item appears at the top of the list",
+      "vague": false,
+      "reason": "A test can check that the new item is the first entry in the list after submitting a name."
+    },
+    {
+      "id": "AC2",
+      "text": "Given the input is empty or only spaces, the Add button is disabled",
+      "vague": false,
+      "reason": "A test can check that the Add button's disabled state is set when the input is empty or whitespace-only."
+    },
+    {
+      "id": "AC3",
+      "text": "Given I added an item, the input is cleared and keeps focus",
+      "vague": false,
+      "reason": "A test can check that the input value is empty and the input element has focus after adding an item."
+    },
+    {
+      "id": "AC4",
+      "text": "Given I reload the page, the items I added are still there",
+      "vague": false,
+      "reason": "A test can check that previously added items are displayed in the list after a page reload."
+    }
+  ],
+  "models": {
+    "parse": "claude-haiku-5-5",
+    "plan": "claude-opus-5-5"
+  },
+  "generatedAt": "2026-11-28T20:08:05.963Z"
+}

@@ -7,9 +7,11 @@ import { defineConfig, devices } from '@playwright/test';
  *   BASE_URL=https://your-preview.vercel.app npx playwright test          (bash)
  *   $env:BASE_URL="https://your-preview.vercel.app"; npx playwright test   (PowerShell)
  *
- * Without BASE_URL, the local demo app (apps/demo) is started on port 5173.
+ * When it is the local demo app (the default), that app is started on port 5173.
+ * `qa run` uses this same config and puts its output in runs/<runId>/.
  */
-const baseURL = process.env.BASE_URL ?? 'http://localhost:5173';
+const LOCAL_DEMO = 'http://localhost:5173';
+const baseURL = process.env.BASE_URL ?? LOCAL_DEMO;
 
 export default defineConfig({
   testDir: './tests/qa',
@@ -20,14 +22,16 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: {
     baseURL,
+    screenshot: 'on',
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: process.env.BASE_URL
-    ? undefined
-    : {
-        command: 'node apps/demo/serve.js',
-        url: baseURL,
-        reuseExistingServer: !process.env.CI,
-      },
+  webServer:
+    baseURL === LOCAL_DEMO
+      ? {
+          command: 'node apps/demo/serve.js',
+          url: LOCAL_DEMO,
+          reuseExistingServer: !process.env.CI,
+        }
+      : undefined,
 });

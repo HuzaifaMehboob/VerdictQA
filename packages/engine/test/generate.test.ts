@@ -117,9 +117,9 @@ describe('generateSpecs', () => {
     const spec = readFileSync(path.join(dir, 'PD-1.spec.ts'), 'utf8');
     expect(spec).toContain("import { test, expect } from '@playwright/test';");
     expect(spec).toContain("test.describe('PD-1: Add item', () => {");
-    expect(spec).toContain("  test('AC1: generated', async ({ page }, testInfo) => {");
+    expect(spec).toContain("  test('[PD-1#AC1] generated', async ({ page }, testInfo) => {");
     expect(spec).toContain('// AC2 is vague, so no test was written: No observable result.');
-    expect(spec).toContain("test.fixme('AC2: It should feel fast', async () => {});");
+    expect(spec).toContain("test.fixme('[PD-1#AC2] It should feel fast', async () => {});");
     expect(spec).not.toContain('```');
   });
 

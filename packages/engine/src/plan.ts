@@ -2,6 +2,7 @@ import { format } from 'prettier';
 import type { Ask } from './claude';
 import type { Ticket } from './jira';
 import type { Criterion } from './parse';
+import { tagTestTitle } from './tags';
 
 export const PLAN_SYSTEM_PROMPT =
   'You write Playwright end-to-end tests in TypeScript. Reply with code only.';
@@ -40,9 +41,9 @@ Criterion ${id}: ${criterion.text}
 ${context ? `\n${context}\n` : ''}
 Rules:
 - Output exactly one test(...) call and nothing else: no imports, no test.describe, no comments outside the test, no explanation, no code fences. \`test\` and \`expect\` from '@playwright/test' are already imported.
-- Title it "${id}: <short summary of the criterion>" and use the signature: test('${id}: ...', async ({ page }, testInfo) => { ... })
+- Give it a plain quoted string title that summarises the criterion (not a template literal), with the signature: test('<short summary>', async ({ page }, testInfo) => { ... })
 - Start with: await page.goto('/');
-- Find elements with page.getByRole, page.getByText, page.getByLabel or page.getByPlaceholder. Do not use CSS or XPath selectors. Base names and roles on the HTML above when it is given; do not guess with broad regexes.
+- Find elements with page.getByRole, page.getByText, page.getByLabel or page.getByPlaceholder. Do not use getByTestId, CSS or XPath selectors, even when the HTML has data-testid attributes. Base names and roles on the HTML above when it is given; do not guess with broad regexes.
 - Scope locators to the region you mean (for example page.getByRole('list').getByText(name)), because the same text can also appear in dialogs or hidden elements elsewhere on the page.
 - Hidden elements stay in the DOM, so toHaveCount and getByText still find them. To check that something disappeared or is hidden, use expect(locator).toBeHidden() or .not.toBeVisible(), never toHaveCount(0).
 - A list item can contain more than its name (for example a Delete button), so check its name with toContainText or a scoped getByText, not an exact toHaveText on the whole item.
@@ -51,6 +52,7 @@ Rules:
 - Check the observable result with web-first assertions such as toBeVisible(), toBeHidden(), toContainText(), toHaveValue(), toBeDisabled(). Never use page.waitForTimeout.
 - The test runs in a fresh browser with no data, in any order with other tests: create any data it needs through the UI inside this test.
 - End with: await page.screenshot({ path: testInfo.outputPath('${id}.png'), fullPage: true });
+- The code is linted: declare only variables you use.
 - Never change or delete production data, and only visit the app under test.`;
 }
 
@@ -121,8 +123,10 @@ export async function writeTest(
   const prompt = planPrompt(input);
   const label = `plan ${input.ticket.key} ${input.criterion.id}`;
 
+  const ref = { ticketKey: input.ticket.key, criterionId: input.criterion.id };
   const attempt = async (text: string): Promise<string> => {
-    const code = extractCode(text);
+    const code = tagTestTitle(extractCode(text), ref);
+    if (!code) throw new PlanError('the test title is not a plain quoted string');
     await checkSyntax(code);
     return code;
   };

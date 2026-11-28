@@ -16,3 +16,6 @@ qa.config.yaml
 # Playwright
 test-results/
 playwright-report/
+
+# qa run output
+runs/

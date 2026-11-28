@@ -3,39 +3,37 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('PD-2: Delete item with confirmation', () => {
-  test('AC1: pressing Delete on an item opens a "Delete item?" dialog showing the item name', async ({
+  test('[PD-2#AC1] Delete opens a confirmation dialog showing the item name', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
 
-    const itemName = `Test item ${Date.now()}`;
-
-    await page.getByPlaceholder('Add an item…').fill(itemName);
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
-    await expect(addButton).toBeEnabled();
-    await addButton.click();
+    const itemName = 'Delete me item';
+    await page.getByLabel('Item name').fill(itemName);
+    await page.getByRole('button', { name: 'Add' }).click();
 
     const list = page.getByRole('list');
     const item = list.getByRole('listitem').filter({ hasText: itemName });
     await expect(item).toBeVisible();
-    await expect(item).toContainText(itemName);
 
     await item.getByRole('button', { name: /delete/i }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Delete item?' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading', { name: 'Delete item?' })).toBeVisible();
+    await expect(dialog).toContainText(itemName);
     await expect(dialog.getByText(itemName)).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath('AC1.png'), fullPage: true });
   });
 
-  test('AC2: Cancel closes the dialog and keeps the item in the list', async ({
+  test('[PD-2#AC2] Pressing Cancel in the delete dialog keeps the item in the list', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
 
     const itemName = `Cancel test item ${Date.now()}`;
+
     await page.getByPlaceholder('Add an item…').fill(itemName);
     await page.getByRole('button', { name: 'Add' }).click();
 
@@ -43,7 +41,7 @@ test.describe('PD-2: Delete item with confirmation', () => {
     const item = list.getByRole('listitem').filter({ hasText: itemName });
     await expect(item).toBeVisible();
 
-    await item.getByRole('button', { name: 'Delete' }).click();
+    await item.getByRole('button', { name: /delete/i }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Delete item?' });
     await expect(dialog).toBeVisible();
@@ -58,26 +56,25 @@ test.describe('PD-2: Delete item with confirmation', () => {
     await page.screenshot({ path: testInfo.outputPath('AC2.png'), fullPage: true });
   });
 
-  test('AC3: Escape closes the delete dialog and keeps the item', async ({ page }, testInfo) => {
+  test('[PD-2#AC3] Pressing Escape closes the delete dialog and keeps the item in the list', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/');
 
     const itemName = `Escape test item ${Date.now()}`;
-    const input = page.getByPlaceholder('Add an item…');
-    await input.fill(itemName);
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
-    await expect(addButton).toBeEnabled();
-    await addButton.click();
+
+    await page.getByLabel('Item name').fill(itemName);
+    await page.getByRole('button', { name: 'Add' }).click();
 
     const list = page.getByRole('list');
     const item = list.getByRole('listitem').filter({ hasText: itemName });
     await expect(item).toBeVisible();
-    await expect(item).toContainText(itemName);
 
     await item.getByRole('button', { name: /delete/i }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Delete item?' });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(itemName);
+    await expect(dialog.getByText(itemName)).toBeVisible();
 
     await page.keyboard.press('Escape');
 
@@ -88,15 +85,17 @@ test.describe('PD-2: Delete item with confirmation', () => {
     await page.screenshot({ path: testInfo.outputPath('AC3.png'), fullPage: true });
   });
 
-  test('AC4: confirming Delete in the dialog closes it and removes the item from the list', async ({
+  test('[PD-2#AC4] Confirming Delete in the dialog closes it and removes the item from the list', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
 
     const itemName = `Delete me ${Date.now()}`;
-
-    await page.getByLabel('Item name').fill(itemName);
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const input = page.getByLabel('Item name');
+    await input.fill(itemName);
+    const addButton = page.getByRole('button', { name: 'Add', exact: true });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
 
     const list = page.getByRole('list');
     const item = list.getByRole('listitem').filter({ hasText: itemName });
@@ -107,12 +106,13 @@ test.describe('PD-2: Delete item with confirmation', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Delete item?' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(itemName)).toBeVisible();
+    await expect(dialog).toContainText(itemName);
 
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
 
     await expect(dialog).toBeHidden();
     await expect(list.getByText(itemName)).toBeHidden();
+    await expect(item).toBeHidden();
 
     await page.screenshot({ path: testInfo.outputPath('AC4.png'), fullPage: true });
   });

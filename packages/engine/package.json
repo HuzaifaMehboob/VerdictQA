@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@playwright/test": "^1.65.1",
     "@qa/shared": "*",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",

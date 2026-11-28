@@ -26,6 +26,9 @@ const goodTest = `test('AC1: new item at top', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('AC1.png'), fullPage: true });
 });`;
 
+/** writeTest replaces the model's title ("AC1: ...") with the tagged one. */
+const taggedTest = goodTest.replace("'AC1: new item at top'", '"[PD-1#AC1] new item at top"');
+
 describe('planPrompt', () => {
   it('states the criterion, the URL and the rules', () => {
     const prompt = planPrompt(input);
@@ -33,6 +36,7 @@ describe('planPrompt', () => {
     expect(prompt).toContain('Ticket: PD-1 — Add item');
     expect(prompt).toContain('Criterion AC1: Given I add "Milk", it appears at the top');
     expect(prompt).toContain('page.getByRole, page.getByText');
+    expect(prompt).toContain('Do not use getByTestId');
     expect(prompt).toContain("testInfo.outputPath('AC1.png')");
     expect(prompt).toMatch(/Never change or delete production data/);
   });
@@ -94,7 +98,7 @@ describe('extractCode', () => {
 describe('writeTest', () => {
   it('returns clean code from the plan model with the plan system prompt', async () => {
     const ask = vi.fn<Ask>(async () => '```ts\n' + goodTest + '\n```');
-    expect(await writeTest(input, { ask, model: 'claude-opus-5-5' })).toBe(goodTest);
+    expect(await writeTest(input, { ask, model: 'claude-opus-5-5' })).toBe(taggedTest);
     expect(ask.mock.calls[0]![0]).toMatchObject({
       model: 'claude-opus-5-5',
       label: 'plan PD-1 AC1',
@@ -107,8 +111,17 @@ describe('writeTest', () => {
       .fn<Ask>()
       .mockResolvedValueOnce("test('AC1: x', async ({ page }) => { await page.goto('/'); ")
       .mockResolvedValueOnce(goodTest);
-    expect(await writeTest(input, { ask, model: 'm' })).toBe(goodTest);
+    expect(await writeTest(input, { ask, model: 'm' })).toBe(taggedTest);
     expect(ask.mock.calls[1]![0].prompt).toMatch(/not usable: the code does not parse/);
+  });
+
+  it('retries when the title is not a plain string', async () => {
+    const ask = vi
+      .fn<Ask>()
+      .mockResolvedValueOnce(goodTest.replace("'AC1: new item at top'", '`AC1: ${name}`'))
+      .mockResolvedValueOnce(goodTest);
+    expect(await writeTest(input, { ask, model: 'm' })).toBe(taggedTest);
+    expect(ask.mock.calls[1]![0].prompt).toMatch(/title is not a plain quoted string/);
   });
 
   it('gives up after one retry', async () => {

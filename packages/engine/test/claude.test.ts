@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
-import { askClaude, ClaudeError, DEFAULT_SYSTEM_PROMPT, type ProcessRunner } from '../src/claude';
+import { askClaude, ClaudeError, DEFAULT_SYSTEM_PROMPT } from '../src/claude';
+import type { ProcessRunner } from '../src/process';
 
 const success = (result: string) =>
   JSON.stringify({
@@ -29,7 +30,7 @@ describe('askClaude', () => {
     expect(answer).toMatchObject({ text: 'pong', model: 'claude-haiku-5-5', costUsd: 0.0012 });
     expect(answer.durationMs).toBeGreaterThanOrEqual(0);
 
-    const [command, args, input, options] = run.mock.calls[0]!;
+    const [command, args, options] = run.mock.calls[0]!;
     expect(command).toBe('claude');
     expect(args).toEqual([
       '-p',
@@ -46,7 +47,7 @@ describe('askClaude', () => {
       '--system-prompt',
       DEFAULT_SYSTEM_PROMPT,
     ]);
-    expect(input).toBe('Reply with: pong');
+    expect(options.input).toBe('Reply with: pong');
     expect(options.cwd).toBe(tmpdir());
     expect(log).toHaveBeenCalledWith(
       expect.stringMatching(/^claude smoke claude-haiku-5-5 \d+\.\ds ~\$0\.0012$/),

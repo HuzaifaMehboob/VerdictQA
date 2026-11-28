@@ -1,0 +1,36 @@
+{
+  "ticket": "PD-4",
+  "title": "Reject invalid names",
+  "hash": "193a8e79a2a8040a23f2b127eea33489236265253bd0c0d0fb6b5a699a37cd4b",
+  "criteria": [
+    {
+      "id": "AC1",
+      "text": "Given an item \"Milk\" exists and I add \"milk\", I see the error \"“milk” is already in the list.\" and no item is added",
+      "vague": false,
+      "reason": "A test can check that the error text \"“milk” is already in the list.\" is shown and that the item count does not change."
+    },
+    {
+      "id": "AC2",
+      "text": "Given I add \"  Bread   rolls  \" (extra spaces), the item is saved as \"Bread rolls\"",
+      "vague": false,
+      "reason": "A test can check that the saved item text equals \"Bread rolls\" after adding input with extra spaces."
+    },
+    {
+      "id": "AC3",
+      "text": "Given the input already has 60 characters, I cannot type more",
+      "vague": false,
+      "reason": "A test can check that the input value stays at 60 characters when further characters are typed."
+    },
+    {
+      "id": "AC4",
+      "text": "Given an error is showing and I type in the input, the error disappears",
+      "vague": false,
+      "reason": "A test can check that the error message element is hidden or removed after typing in the input."
+    }
+  ],
+  "models": {
+    "parse": "claude-haiku-5-5",
+    "plan": "claude-opus-5-5"
+  },
+  "generatedAt": "2026-11-28T20:09:05.915Z"
+}

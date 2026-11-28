@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
+import { ProcessTimeoutError, runProcess, type ProcessResult, type ProcessRunner } from './process';
 
 /**
  * Calls Claude through Claude Code in headless mode, using the subscription
@@ -33,19 +33,6 @@ export interface ClaudeAnswer {
 
 /** Sends a prompt and returns the answer text. The engine's steps depend on this, not on the CLI. */
 export type Ask = (request: AskClaudeRequest) => Promise<string>;
-
-export interface ProcessResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-export type ProcessRunner = (
-  command: string,
-  args: string[],
-  input: string,
-  options: { cwd: string; timeoutMs: number },
-) => Promise<ProcessResult>;
 
 export interface AskClaudeOptions {
   /** Injected for tests. Defaults to spawning the CLI. */
@@ -93,15 +80,24 @@ export async function askClaude(
   request: AskClaudeRequest,
   options: AskClaudeOptions = {},
 ): Promise<ClaudeAnswer> {
-  const run = options.run ?? spawnProcess;
+  const run = options.run ?? runProcess;
   const command = options.command ?? process.env.QA_CLAUDE_BIN ?? 'claude';
   const args = claudeArgs(request.model, request.system ?? DEFAULT_SYSTEM_PROMPT);
   const label = request.label ? `${request.label} ` : '';
 
   const started = performance.now();
-  const output = await run(command, args, request.prompt, {
+  const output = await run(command, args, {
     cwd: tmpdir(),
+    input: request.prompt,
     timeoutMs: options.timeoutMs ?? 5 * 60_000,
+  }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') {
+      throw new ClaudeError(
+        `Could not find the Claude Code CLI ("${command}"). Install it, run \`claude\` once to log in, or set QA_CLAUDE_BIN.`,
+      );
+    }
+    if (error instanceof ProcessTimeoutError) throw new ClaudeError(error.message);
+    throw error;
   });
   const durationMs = Math.round(performance.now() - started);
 
@@ -144,33 +140,3 @@ function parseResult(output: ProcessResult): z.infer<typeof resultSchema> {
   }
   return result.data;
 }
-
-const spawnProcess: ProcessRunner = (command, args, input, { cwd, timeoutMs }) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, windowsHide: true, stdio: 'pipe' });
-    let stdout = '';
-    let stderr = '';
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new ClaudeError(`Claude Code did not answer within ${timeoutMs / 1000}s.`));
-    }, timeoutMs);
-
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
-      reject(
-        error.code === 'ENOENT'
-          ? new ClaudeError(
-              `Could not find the Claude Code CLI ("${command}"). Install it, run \`claude\` once to log in, or set QA_CLAUDE_BIN.`,
-            )
-          : error,
-      );
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr });
-    });
-
-    child.stdin.end(input, 'utf8');
-  });

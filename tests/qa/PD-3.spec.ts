@@ -3,52 +3,53 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('PD-3: Empty state', () => {
-  test('AC1: empty state message is shown when there are no items', async ({ page }, testInfo) => {
+  test('[PD-3#AC1] shows empty state message when there are no items', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/');
     const list = page.getByRole('list');
     await expect(list.getByRole('listitem')).toHaveCount(0);
-    await expect(page.getByText('No items yet. Add your first one above.')).toBeVisible();
+    const emptyMessage = page.getByText('No items yet. Add your first one above.');
+    await expect(emptyMessage).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('AC1.png'), fullPage: true });
   });
 
-  test('AC2: adding an item hides the empty message', async ({ page }, testInfo) => {
+  test('[PD-3#AC2] Adding an item hides the empty message', async ({ page }, testInfo) => {
     await page.goto('/');
-
-    const emptyMessage = page.getByText('No items yet. Add your first one above.');
-    await expect(emptyMessage).toBeVisible();
-
+    const emptyState = page.getByText('No items yet. Add your first one above.');
+    await expect(emptyState).toBeVisible();
     const input = page.getByLabel('Item name');
+    await input.fill('Milk');
     const addButton = page.getByRole('button', { name: 'Add' });
-    const itemName = 'First test item';
-
-    await input.fill(itemName);
     await expect(addButton).toBeEnabled();
     await addButton.click();
-
     await expect(
-      page.getByRole('list').getByRole('listitem').filter({ hasText: itemName }),
+      page.getByRole('list').getByRole('listitem').filter({ hasText: 'Milk' }),
     ).toBeVisible();
-    await expect(emptyMessage).toBeHidden();
-
+    await expect(emptyState).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath('AC2.png'), fullPage: true });
   });
 
-  test('AC3: deleting the last item shows the empty message again', async ({ page }, testInfo) => {
+  test('[PD-3#AC3] shows the empty message again after deleting the last item', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/');
 
-    const emptyMessage = page.getByText('No items yet. Add your first one above.');
-    const list = page.getByRole('list');
-    const itemName = `Item ${Date.now()}`;
+    const emptyState = page.getByText('No items yet. Add your first one above.');
+    await expect(emptyState).toBeVisible();
 
-    await page.getByPlaceholder('Add an item…').fill(itemName);
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
+    const itemName = `Last item ${Date.now()}`;
+    const input = page.getByPlaceholder('Add an item…');
+    await input.fill(itemName);
+    const addButton = page.getByRole('button', { name: 'Add' });
     await expect(addButton).toBeEnabled();
     await addButton.click();
 
+    const list = page.getByRole('list');
     const item = list.getByRole('listitem').filter({ hasText: itemName });
     await expect(item).toBeVisible();
     await expect(item).toContainText(itemName);
-    await expect(emptyMessage).toBeHidden();
+    await expect(emptyState).toBeHidden();
 
     await item.getByRole('button', { name: 'Delete' }).click();
 
@@ -59,7 +60,7 @@ test.describe('PD-3: Empty state', () => {
 
     await expect(dialog).toBeHidden();
     await expect(list.getByText(itemName)).toBeHidden();
-    await expect(emptyMessage).toBeVisible();
+    await expect(emptyState).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath('AC3.png'), fullPage: true });
   });

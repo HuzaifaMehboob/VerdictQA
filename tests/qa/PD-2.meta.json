@@ -1,0 +1,36 @@
+{
+  "ticket": "PD-2",
+  "title": "Delete item with confirmation",
+  "hash": "4f9188d774ca2361f876f8b080456fe73c038032ea96f2d8bfbf23cf2ee9b77e",
+  "criteria": [
+    {
+      "id": "AC1",
+      "text": "Given I press Delete on an item, a dialog asks \"Delete item?\" and shows the item's name",
+      "vague": false,
+      "reason": "A test can check that a dialog with the text \"Delete item?\" and the item's name is visible after pressing Delete."
+    },
+    {
+      "id": "AC2",
+      "text": "Given the dialog is open and I press Cancel, the dialog closes and the item is still in the list",
+      "vague": false,
+      "reason": "A test can check that the dialog is no longer visible and the item remains in the list after pressing Cancel."
+    },
+    {
+      "id": "AC3",
+      "text": "Given the dialog is open and I press Escape, the dialog closes and the item is still in the list",
+      "vague": false,
+      "reason": "A test can check that the dialog is no longer visible and the item remains in the list after pressing Escape."
+    },
+    {
+      "id": "AC4",
+      "text": "Given the dialog is open and I press Delete, the dialog closes and the item is removed from the list",
+      "vague": false,
+      "reason": "A test can check that the dialog is no longer visible and the item no longer appears in the list after confirming Delete."
+    }
+  ],
+  "models": {
+    "parse": "claude-haiku-5-5",
+    "plan": "claude-opus-5-5"
+  },
+  "generatedAt": "2026-11-28T20:14:15.524Z"
+}
