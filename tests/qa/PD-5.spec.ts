@@ -8,26 +8,28 @@ test.describe('PD-5: Mark item as done', () => {
   }, testInfo) => {
     await page.goto('/');
 
-    const itemName = `Buy milk ${Date.now()}`;
+    const itemName = 'Buy milk';
     await page.getByPlaceholder('Add an item…').fill(itemName);
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
-    await expect(addButton).toBeEnabled();
-    await addButton.click();
+    await page.getByRole('button', { name: 'Add' }).click();
 
-    const list = page.getByTestId('item-list');
-    const item = list.getByRole('listitem').filter({ hasText: itemName });
+    const item = page.getByRole('listitem').filter({ hasText: itemName });
     await expect(item).toBeVisible();
 
-    const name = item.getByText(itemName, { exact: true });
-    await expect(name).toBeVisible();
+    const nameText = item.getByText(itemName, { exact: true });
 
     const hasLineThrough = () =>
-      name.evaluate((el) => {
+      nameText.evaluate((el) => {
         let node: Element | null = el;
         while (node) {
           const tag = node.tagName.toLowerCase();
           if (tag === 's' || tag === 'del' || tag === 'strike') return true;
-          if (getComputedStyle(node).textDecorationLine.includes('line-through')) return true;
+          const style = window.getComputedStyle(node);
+          if (
+            style.textDecorationLine.includes('line-through') ||
+            style.textDecoration.includes('line-through')
+          ) {
+            return true;
+          }
           if (tag === 'li') break;
           node = node.parentElement;
         }
@@ -41,43 +43,34 @@ test.describe('PD-5: Mark item as done', () => {
     await expect(checkbox).toBeChecked();
 
     await expect.poll(hasLineThrough).toBe(true);
-    await expect(item).toContainText(itemName);
+    await expect(nameText).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath('AC1.png'), fullPage: true });
   });
 
-  test('[PD-5#AC2] Unticking a ticked item removes the line through its name', async ({
+  test('[PD-5#AC2] unticking a ticked item removes the line through its name', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
 
     const itemName = `Untick test ${Date.now()}`;
-
     await page.getByPlaceholder('Add an item…').fill(itemName);
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
+    const addButton = page.getByRole('button', { name: 'Add' });
     await expect(addButton).toBeEnabled();
     await addButton.click();
 
-    const list = page.getByRole('list');
-    const item = list.getByRole('listitem').filter({ hasText: itemName });
+    const item = page.getByRole('list').getByRole('listitem').filter({ hasText: itemName });
     await expect(item).toBeVisible();
-    await expect(item).toContainText(itemName);
 
-    const nameText = item.getByText(itemName, { exact: true });
     const checkbox = item.getByRole('checkbox');
+    const nameText = item.getByText(itemName);
 
-    const hasLineThrough = async () =>
+    const hasLineThrough = () =>
       nameText.evaluate((el) => {
         let node: Element | null = el;
         while (node) {
-          const style = window.getComputedStyle(node);
-          if (
-            style.textDecorationLine.includes('line-through') ||
-            style.textDecoration.includes('line-through')
-          ) {
-            return true;
-          }
-          if (node.tagName.toLowerCase() === 'li') break;
+          if (getComputedStyle(node).textDecorationLine.includes('line-through')) return true;
+          if (node.tagName === 'LI') break;
           node = node.parentElement;
         }
         return false;
@@ -101,10 +94,10 @@ test.describe('PD-5: Mark item as done', () => {
     await page.goto('/');
 
     const input = page.getByPlaceholder('Add an item…');
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
+    const addButton = page.getByRole('button', { name: 'Add' });
     const list = page.getByRole('list');
+    const names = ['Milk', 'Bread', 'Eggs'];
 
-    const names = ['AC3 Apples', 'AC3 Bread', 'AC3 Cheese'];
     for (const name of names) {
       await input.fill(name);
       await expect(addButton).toBeEnabled();
@@ -114,65 +107,41 @@ test.describe('PD-5: Mark item as done', () => {
 
     await expect(list.getByRole('listitem')).toHaveCount(3);
 
-    const firstCheckbox = list
-      .getByRole('listitem')
-      .filter({ hasText: names[0] })
-      .getByRole('checkbox');
-    await firstCheckbox.check();
-    await expect(firstCheckbox).toBeChecked();
+    const firstItem = list.getByRole('listitem').filter({ hasText: 'Milk' });
+    const checkbox = firstItem.getByRole('checkbox');
+    await checkbox.check();
+    await expect(checkbox).toBeChecked();
 
-    const counter = page.getByText('3 items, 2 open', { exact: true });
-    await expect(counter).toBeVisible();
-    expect((await counter.textContent())?.trim()).toBe('3 items, 2 open');
+    await expect(page.getByText('3 items, 2 open')).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath('AC3.png'), fullPage: true });
   });
 
-  test('[PD-5#AC4] ticked items stay ticked after reloading the page', async ({
+  test('[PD-5#AC4] ticked item stays ticked after reloading the page', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
 
-    const suffix = `${Date.now()}-${testInfo.workerIndex}`;
-    const tickedName = `Ticked item ${suffix}`;
-    const openName = `Open item ${suffix}`;
-
+    const name = `Reload check ${Date.now()}`;
     const input = page.getByPlaceholder('Add an item…');
-    const addButton = page.getByRole('button', { name: 'Add', exact: true });
+    await input.fill(name);
+    await page.getByRole('button', { name: 'Add' }).click();
+
     const list = page.getByRole('list');
+    const item = list.getByRole('listitem').filter({ hasText: name });
+    await expect(item).toBeVisible();
 
-    await input.fill(tickedName);
-    await expect(addButton).toBeEnabled();
-    await addButton.click();
-    await expect(list.getByText(tickedName)).toBeVisible();
-
-    await input.fill(openName);
-    await expect(addButton).toBeEnabled();
-    await addButton.click();
-    await expect(list.getByText(openName)).toBeVisible();
-
-    const tickedItem = list.getByRole('listitem').filter({ hasText: tickedName });
-    const openItem = list.getByRole('listitem').filter({ hasText: openName });
-
-    await tickedItem.getByRole('checkbox').check();
-    await expect(tickedItem.getByRole('checkbox')).toBeChecked();
-    await expect(openItem.getByRole('checkbox')).not.toBeChecked();
+    const checkbox = item.getByRole('checkbox');
+    await expect(checkbox).not.toBeChecked();
+    await checkbox.check();
+    await expect(checkbox).toBeChecked();
 
     await page.reload();
 
-    const tickedItemAfter = page
-      .getByRole('list')
-      .getByRole('listitem')
-      .filter({ hasText: tickedName });
-    const openItemAfter = page
-      .getByRole('list')
-      .getByRole('listitem')
-      .filter({ hasText: openName });
-
-    await expect(tickedItemAfter).toBeVisible();
-    await expect(tickedItemAfter.getByRole('checkbox')).toBeChecked();
-    await expect(openItemAfter).toBeVisible();
-    await expect(openItemAfter.getByRole('checkbox')).not.toBeChecked();
+    const reloadedItem = page.getByRole('list').getByRole('listitem').filter({ hasText: name });
+    await expect(reloadedItem).toBeVisible();
+    await expect(reloadedItem).toContainText(name);
+    await expect(reloadedItem.getByRole('checkbox')).toBeChecked();
 
     await page.screenshot({ path: testInfo.outputPath('AC4.png'), fullPage: true });
   });

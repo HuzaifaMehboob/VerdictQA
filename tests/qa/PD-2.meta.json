@@ -13,24 +13,24 @@
       "id": "AC2",
       "text": "Given the dialog is open and I press Cancel, the dialog closes and the item is still in the list",
       "vague": false,
-      "reason": "A test can check that the dialog is hidden and the item remains in the list after pressing Cancel."
+      "reason": "A test can check that the dialog is no longer visible and the item remains in the list after pressing Cancel."
     },
     {
       "id": "AC3",
       "text": "Given the dialog is open and I press Escape, the dialog closes and the item is still in the list",
       "vague": false,
-      "reason": "A test can check that the dialog is hidden and the item remains in the list after pressing Escape."
+      "reason": "A test can check that the dialog is no longer visible and the item remains in the list after pressing Escape."
     },
     {
       "id": "AC4",
       "text": "Given the dialog is open and I press Delete, the dialog closes and the item is removed from the list",
       "vague": false,
-      "reason": "A test can check that the dialog is hidden and the item no longer appears in the list after confirming deletion."
+      "reason": "A test can check that the dialog is no longer visible and the item no longer appears in the list after confirming Delete."
     }
   ],
   "models": {
     "parse": "claude-haiku-5-5",
     "plan": "claude-opus-5-5"
   },
-  "generatedAt": "2026-11-28T20:08:31.102Z"
+  "generatedAt": "2026-11-28T20:14:15.524Z"
 }

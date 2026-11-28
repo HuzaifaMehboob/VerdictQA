@@ -39,6 +39,9 @@ export function formatCriteria(
 
 const MARK: Record<CriterionResult['status'], string> = { pass: '✓', fail: '✗', skip: '-' };
 
+/** Indents a failure detail under its criterion; blank lines stay empty. */
+const indentDetail = (line: string) => (line.trim() ? `         ${line}` : '');
+
 /** ✓ / ✗ per criterion, grouped by ticket, with the error and screenshot of each failure. */
 export function formatRun(run: TestRun, specs: PreparedSpec[] = []): string {
   const lines = [`Run ${run.runId} · ${run.baseUrl}`];
@@ -61,9 +64,10 @@ export function formatRun(run: TestRun, specs: PreparedSpec[] = []): string {
         result.status === 'skip' ? 'skipped' : `${(result.durationMs / 1000).toFixed(1)}s`;
       lines.push(`  ${MARK[result.status]} ${id} ${result.title} (${time})`);
       if (result.status !== 'fail') continue;
-      if (result.error) lines.push(...result.error.split('\n').map((line) => `         ${line}`));
-      for (const shot of result.screenshots) lines.push(`         screenshot: ${shot}`);
-      if (result.trace) lines.push(`         trace: npx playwright show-trace ${result.trace}`);
+      if (result.error) lines.push(...result.error.split('\n').map(indentDetail));
+      for (const shot of result.screenshots) lines.push(indentDetail(`screenshot: ${shot}`));
+      if (result.trace)
+        lines.push(indentDetail(`trace: npx playwright show-trace ${result.trace}`));
     }
   }
 

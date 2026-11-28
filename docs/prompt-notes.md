@@ -60,3 +60,21 @@ changes were needed.
 
 - About 1 min 55 s wall clock: 5 parse calls of about 6 s each (Haiku), and 19 plan calls of about 7–8 s each (Opus), 3 at a time.
 - Claude Code reported about $0.32 at list price per full run. On a subscription this counts against the plan's usage limits; it isn't billed per call.
+
+## Round 4 (week 3): no test ids
+
+After the page snapshot was added, the PD-2 and PD-5 tests started using
+`getByTestId`, because the HTML shows `data-testid` attributes. The week-2
+rule is to use `getByRole` / `getByText`, but the prompt only forbade CSS and
+XPath selectors. It now says: "Do not use getByTestId, CSS or XPath selectors,
+even when the HTML has data-testid attributes." After
+`qa run PD-2 PD-5 --regenerate`, neither file uses test ids, all 8 pass, and
+PD-2 still catches the planted delete bug.
+
+Also from week 3: the engine sets each test's title to a `[KEY#ID] summary`
+tag itself, so the prompt only asks for a plain string summary.
+
+Then lint caught an unused variable in the regenerated PD-5 spec. Generated
+code is linted like any other code, so the prompt now also says "The code is
+linted: declare only variables you use." PD-5 was regenerated: 4 of 4 pass,
+and lint is clean.

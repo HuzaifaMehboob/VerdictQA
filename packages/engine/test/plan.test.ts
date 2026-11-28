@@ -36,6 +36,7 @@ describe('planPrompt', () => {
     expect(prompt).toContain('Ticket: PD-1 — Add item');
     expect(prompt).toContain('Criterion AC1: Given I add "Milk", it appears at the top');
     expect(prompt).toContain('page.getByRole, page.getByText');
+    expect(prompt).toContain('Do not use getByTestId');
     expect(prompt).toContain("testInfo.outputPath('AC1.png')");
     expect(prompt).toMatch(/Never change or delete production data/);
   });

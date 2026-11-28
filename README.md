@@ -86,17 +86,29 @@ npm run qa -- generate --all --tickets docs/jira-tickets.md   # every ticket in 
 - Vague criteria (no observable result) get no test. They show up as `test.fixme` with the reason.
 - **Don't edit generated tests by hand.** Improve the prompts in `packages/engine/src/plan.ts` and regenerate. [docs/prompt-notes.md](docs/prompt-notes.md) records each change.
 
-### Run the generated tests
+### Run the tests: `qa run`
 
 ```sh
-npx playwright install chromium     # once
-npm run test:e2e                    # starts the local demo app on :5173 and runs tests/qa
-BASE_URL=https://your-preview.vercel.app npx playwright test tests/qa/PD-1.spec.ts
+npx playwright install chromium                                  # once
+npm run qa -- run PD-1 PD-2 --tickets docs/jira-tickets.md       # run these tickets
+npm run qa -- run --all --tickets docs/jira-tickets.md --base-url https://my-preview.vercel.app
+npm run qa -- run PD-1 --regenerate                              # force new tests
 ```
 
-In PowerShell, set the URL with `$env:BASE_URL="https://..."; npx playwright test`.
-Each test saves a screenshot to `test-results/`, and `playwright-report/` has
-the HTML report.
+For each ticket, `qa run`:
+
+1. **Reuses or regenerates the spec.** `tests/qa/<KEY>.meta.json` holds a SHA-256 of the ticket's criteria. If it still matches, the saved spec is reused with **no AI call**. If the criteria changed, or `--regenerate` is set, the spec is generated again (have the app running, since generation reads its page).
+2. **Runs Playwright** with the JSON reporter against the base URL. Each test title starts with `[PD-1#AC2]`, so results map back to criteria.
+3. **Saves `runs/<runId>/`** with `results.json` (per criterion: `status`, `durationMs`, `error`, `screenshots`, `trace`), the raw `playwright.json`, and `artifacts/` (screenshots of every test, traces of failures).
+4. **Prints ✓ / ✗ per criterion**, with the error and screenshot path for each failure. The exit code is 1 if anything failed.
+
+`qa run` only runs against localhost, `target.stagingUrl` or a `*.vercel.app`
+preview. Generated tests create and delete data, so any other URL needs
+`target.allowProduction: true`.
+
+Plain Playwright works too: `npm run test:e2e` starts the local demo app on
+:5173 and runs `tests/qa`, and `BASE_URL=https://... npx playwright test` runs
+against another URL. In PowerShell, use `$env:BASE_URL="https://..."`.
 
 ## Scripts
 

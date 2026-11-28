@@ -7,30 +7,30 @@
       "id": "AC1",
       "text": "Given I tick an item's checkbox, its name is shown with a line through it",
       "vague": false,
-      "reason": "A test can check that the item's name gains a strike-through style after the checkbox is ticked."
+      "reason": "A test can check that the item's name element has a strikethrough style after ticking the checkbox."
     },
     {
       "id": "AC2",
       "text": "Given an item is ticked and I untick it, the line through it is removed",
       "vague": false,
-      "reason": "A test can check that the strike-through is no longer applied to the item name after unticking."
+      "reason": "A test can check that the strikethrough style is absent from the item's name after unticking."
     },
     {
       "id": "AC3",
       "text": "Given there are 3 items and 1 is ticked, the counter reads \"3 items, 2 open\"",
       "vague": false,
-      "reason": "A test can check that the counter text reads exactly \"3 items, 2 open\" in that state."
+      "reason": "A test can check that the counter text equals \"3 items, 2 open\" in that state."
     },
     {
       "id": "AC4",
       "text": "Given I reload the page, ticked items stay ticked",
       "vague": false,
-      "reason": "A test can check that the checkboxes for previously ticked items are still checked after a page reload."
+      "reason": "A test can check that the checkboxes for previously ticked items are checked after a page reload."
     }
   ],
   "models": {
     "parse": "claude-haiku-5-5",
     "plan": "claude-opus-5-5"
   },
-  "generatedAt": "2026-11-28T20:09:34.901Z"
+  "generatedAt": "2026-11-28T20:17:01.004Z"
 }

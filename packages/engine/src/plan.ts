@@ -43,7 +43,7 @@ Rules:
 - Output exactly one test(...) call and nothing else: no imports, no test.describe, no comments outside the test, no explanation, no code fences. \`test\` and \`expect\` from '@playwright/test' are already imported.
 - Give it a plain quoted string title that summarises the criterion (not a template literal), with the signature: test('<short summary>', async ({ page }, testInfo) => { ... })
 - Start with: await page.goto('/');
-- Find elements with page.getByRole, page.getByText, page.getByLabel or page.getByPlaceholder. Do not use CSS or XPath selectors. Base names and roles on the HTML above when it is given; do not guess with broad regexes.
+- Find elements with page.getByRole, page.getByText, page.getByLabel or page.getByPlaceholder. Do not use getByTestId, CSS or XPath selectors, even when the HTML has data-testid attributes. Base names and roles on the HTML above when it is given; do not guess with broad regexes.
 - Scope locators to the region you mean (for example page.getByRole('list').getByText(name)), because the same text can also appear in dialogs or hidden elements elsewhere on the page.
 - Hidden elements stay in the DOM, so toHaveCount and getByText still find them. To check that something disappeared or is hidden, use expect(locator).toBeHidden() or .not.toBeVisible(), never toHaveCount(0).
 - A list item can contain more than its name (for example a Delete button), so check its name with toContainText or a scoped getByText, not an exact toHaveText on the whole item.
@@ -52,6 +52,7 @@ Rules:
 - Check the observable result with web-first assertions such as toBeVisible(), toBeHidden(), toContainText(), toHaveValue(), toBeDisabled(). Never use page.waitForTimeout.
 - The test runs in a fresh browser with no data, in any order with other tests: create any data it needs through the UI inside this test.
 - End with: await page.screenshot({ path: testInfo.outputPath('${id}.png'), fullPage: true });
+- The code is linted: declare only variables you use.
 - Never change or delete production data, and only visit the app under test.`;
 }
 
