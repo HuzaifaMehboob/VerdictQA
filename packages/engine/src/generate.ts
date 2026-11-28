@@ -20,6 +20,8 @@ export interface GenerateOptions {
   pageHtml?: string;
   /** Used to fetch the page snapshot. Injected for tests. */
   fetch?: typeof fetch;
+  /** Extra headers for requests to the app, e.g. the Vercel protection bypass. */
+  headers?: Record<string, string>;
   log?: (line: string) => void;
 }
 
@@ -83,7 +85,9 @@ export async function generateSpecs(
   keys: string[],
   options: GenerateOptions,
 ): Promise<GeneratedSpec[]> {
-  const pageHtml = options.pageHtml ?? (await fetchPageSnapshot(options.baseUrl, options.fetch));
+  const pageHtml =
+    options.pageHtml ??
+    (await fetchPageSnapshot(options.baseUrl, { fetch: options.fetch, headers: options.headers }));
   options.log?.(
     pageHtml
       ? `Page snapshot: ${pageHtml.length} characters from ${options.baseUrl}`

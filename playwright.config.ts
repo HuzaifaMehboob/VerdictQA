@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -9,9 +10,16 @@ import { defineConfig, devices } from '@playwright/test';
  *
  * When it is the local demo app (the default), that app is started on port 5173.
  * `qa run` uses this same config and puts its output in runs/<runId>/.
+ *
+ * Vercel previews behind Deployment Protection: put a "Protection Bypass for
+ * Automation" secret in .env as VERCEL_AUTOMATION_BYPASS_SECRET and every
+ * request carries it (the engine sends the same headers, see vercel.ts).
  */
+if (existsSync('.env')) process.loadEnvFile('.env');
+
 const LOCAL_DEMO = 'http://localhost:5173';
 const baseURL = process.env.BASE_URL ?? LOCAL_DEMO;
+const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
 
 export default defineConfig({
   testDir: './tests/qa',
@@ -24,6 +32,9 @@ export default defineConfig({
     baseURL,
     screenshot: 'on',
     trace: 'retain-on-failure',
+    extraHTTPHeaders: bypassSecret
+      ? { 'x-vercel-protection-bypass': bypassSecret, 'x-vercel-set-bypass-cookie': 'true' }
+      : undefined,
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer:

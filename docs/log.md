@@ -2,6 +2,15 @@
 
 What changed each week, and what was verified.
 
+## Week 3 follow-up · Protected Vercel previews
+
+The demo is on Vercel (`https://verdictqa.vercel.app`, Root Directory
+`apps/demo`), and all 19 tests pass against it. Branch previews sit behind
+Vercel Deployment Protection, so the tests saw only a login redirect.
+
+- `VERCEL_AUTOMATION_BYPASS_SECRET` (in `.env`) is sent as Vercel's bypass header by both the engine (page snapshot and checks) and `playwright.config.ts` (the browser).
+- `qa generate` and `qa run` first check whether the URL redirects to Vercel's login (or gets a 401 from Vercel), and stop with instructions if so. Verified: without the secret, the protected preview fails in 2 s with the setup steps; production still passes 19 of 19.
+
 ## Week 3 · Run the tests (QA-6, QA-7)
 
 **Done when:** "the second run of the same ticket skips the AI completely,

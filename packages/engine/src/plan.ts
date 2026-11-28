@@ -63,11 +63,14 @@ Rules:
  */
 export async function fetchPageSnapshot(
   baseUrl: string,
-  fetchFn: typeof fetch = fetch,
-  maxLength = 12_000,
+  {
+    fetch: fetchFn = fetch,
+    headers = {},
+    maxLength = 12_000,
+  }: { fetch?: typeof fetch; headers?: Record<string, string>; maxLength?: number } = {},
 ): Promise<string | undefined> {
   try {
-    const response = await fetchFn(baseUrl, { signal: AbortSignal.timeout(10_000) });
+    const response = await fetchFn(baseUrl, { headers, signal: AbortSignal.timeout(10_000) });
     if (!response.ok) return undefined;
     return cleanHtml(await response.text()).slice(0, maxLength) || undefined;
   } catch {

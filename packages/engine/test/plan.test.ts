@@ -72,11 +72,14 @@ describe('page context', () => {
 
   it('fetches a snapshot, or returns undefined when the app is down', async () => {
     const ok = vi.fn<typeof fetch>(async () => new Response('<body><p>Hi</p></body>'));
-    expect(await fetchPageSnapshot('http://app', ok)).toBe('<p>Hi</p>');
+    expect(await fetchPageSnapshot('http://app', { fetch: ok, headers: { 'x-a': '1' } })).toBe(
+      '<p>Hi</p>',
+    );
+    expect(ok.mock.calls[0]![1]?.headers).toEqual({ 'x-a': '1' });
     const down = vi.fn<typeof fetch>(async () => {
       throw new TypeError('fetch failed');
     });
-    expect(await fetchPageSnapshot('http://app', down)).toBeUndefined();
+    expect(await fetchPageSnapshot('http://app', { fetch: down })).toBeUndefined();
   });
 });
 
