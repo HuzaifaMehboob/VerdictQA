@@ -1,0 +1,143 @@
+{
+  "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+  "id": "10001",
+  "self": "https://example.atlassian.net/rest/api/3/issue/10001",
+  "key": "PD-1",
+  "fields": {
+    "summary": "Add item",
+    "issuetype": {
+      "self": "https://example.atlassian.net/rest/api/3/issuetype/10004",
+      "id": "10004",
+      "name": "Story",
+      "subtask": false
+    },
+    "status": {
+      "self": "https://example.atlassian.net/rest/api/3/status/10000",
+      "name": "To Do",
+      "id": "10000",
+      "statusCategory": { "id": 2, "key": "new", "name": "To Do" }
+    },
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "As a " },
+            { "type": "text", "text": "visitor", "marks": [{ "type": "strong" }] },
+            {
+              "type": "text",
+              "text": ", I want to add an item to the list so I can keep track of it."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": { "level": 3 },
+          "content": [{ "type": "text", "text": "Acceptance criteria" }]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Given I type a name and press Add, the item appears at the top of the list"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Given the name is empty, the " },
+                    { "type": "text", "text": "Add", "marks": [{ "type": "code" }] },
+                    { "type": "text", "text": " button is disabled" }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Given I added an item, the input is cleared" },
+                    { "type": "hardBreak" },
+                    { "type": "text", "text": "and keeps focus" }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            { "type": "text", "text": "so I can add another one right away" }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Given I reload the page, the items I added are still there"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": { "level": 3 },
+          "content": [{ "type": "text", "text": "Notes" }]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Design: " },
+                    {
+                      "type": "inlineCard",
+                      "attrs": { "url": "https://example.com/designs/add-item" }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

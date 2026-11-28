@@ -1,0 +1,96 @@
+# qa-agent
+
+An agent that reads Jira tickets and tests a web app against their acceptance criteria.
+
+## Layout
+
+| Path              | What it is                                                  |
+| ----------------- | ----------------------------------------------------------- |
+| `packages/engine` | Test engine and the `qa` command line (Jira reader for now) |
+| `packages/shared` | Config schema (Zod) and loader shared by every package      |
+| `packages/db`     | Database layer (later sprint)                               |
+| `apps/api`        | HTTP API (later sprint)                                     |
+| `apps/web`        | Dashboard (later sprint)                                    |
+| `apps/demo`       | Tiny static demo app the agent tests, deployed on Vercel    |
+| `docs/`           | Jira tickets for the demo app, notes                        |
+
+This is an npm workspaces monorepo. Packages link to each other by version
+(`"@qa/shared": "*"`), and **every package lists every dependency it imports
+in its own `package.json`**. TypeScript runs straight from source through
+[tsx](https://tsx.is), so there is no build step yet.
+
+## Setup
+
+Needs Node.js 22.12 or newer.
+
+```sh
+npm install
+cp qa.config.example.yaml qa.config.yaml   # then fill in jira.baseUrl and jira.email
+cp .env.example .env                       # then paste your JIRA_API_TOKEN
+```
+
+Create the API token at Atlassian account settings → Security → API tokens
+(<https://id.atlassian.com/manage-profile/security/api-tokens>). Both
+`qa.config.yaml` and `.env` are git-ignored.
+
+## Use
+
+```sh
+npm run qa -- ticket PD-1          # title + acceptance criteria
+npm run qa -- ticket PD-1 --json   # same, as JSON
+npx --no-install qa ticket PD-1    # the linked bin, after npm install
+```
+
+> Always pass `--no-install` to `npx qa`. An unrelated public npm package is
+> also named `qa`, so a plain `npx qa` downloads and runs it whenever the local
+> bin is not linked.
+
+```text
+PD-1: Add item
+Story · To Do
+https://your-site.atlassian.net/browse/PD-1
+
+Acceptance criteria (4):
+  1. Given I type a name and press Add, the item appears at the top of the list
+  ...
+```
+
+The CLI finds the nearest `qa.config.yaml` from the current folder upward
+(override with `--config <path>` or `QA_CONFIG`). It loads `.env` from the
+current folder and from the folder that holds the config file. Variables that
+are already set take precedence.
+
+### How criteria are found
+
+1. Lines under an **Acceptance criteria** heading or an `Acceptance criteria:` / `AC:` label line, up to the next heading. The list items in that section are used, or every line if it has no list.
+2. If there is no such section, every top-level bullet in the description.
+3. If there are no bullets, `Given … / When … / Then …` lines.
+
+Nested bullets are folded into their parent criterion.
+
+## Scripts
+
+| Command                      | What it does                                 |
+| ---------------------------- | -------------------------------------------- |
+| `npm test`                   | Vitest in every package                      |
+| `npm run lint`               | ESLint (flat config, typescript-eslint)      |
+| `npm run format`             | Prettier write (`format:check` to verify)    |
+| `npm run typecheck`          | `tsc --noEmit` in every package              |
+| `npm run check`              | All of the above, the same steps as CI       |
+| `npm run <script> -w <path>` | Run one package's script, e.g. `-w apps/api` |
+
+CI (`.github/workflows/ci.yml`) runs `npm ci`, lint, the format check,
+typecheck and the tests on Node 22 and 24 for every push and pull request.
+
+## Demo app
+
+`apps/demo` is a single static page: list items, add, tick off, and delete with
+a confirmation dialog. Data stays in `localStorage`, so nothing real is stored.
+Every element has a `data-testid`.
+
+- Local: `npm run dev -w apps/demo`, then open <http://localhost:5173>
+- Vercel: import the GitHub repo, set **Root Directory** to `apps/demo` and
+  **Framework Preset** to _Other_, and leave the build command empty. Every PR
+  then gets a preview URL. Put that URL in `target.stagingUrl`.
+
+The tickets that describe it are in [`docs/jira-tickets.md`](docs/jira-tickets.md).
