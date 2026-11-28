@@ -1,4 +1,4 @@
-# qa-agent
+# VerdictQA
 
 An agent that reads Jira tickets and tests a web app against their acceptance criteria.
 
