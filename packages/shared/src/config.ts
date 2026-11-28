@@ -1,0 +1,133 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { z } from 'zod';
+
+export const CONFIG_FILE_NAME = 'qa.config.yaml';
+
+const modelName = z.string().trim().min(1, 'must be a model name, for example "claude-sonnet-5-5"');
+
+/**
+ * Shape of `qa.config.yaml`. Secrets never live in this file; they come from
+ * environment variables (see {@link loadSecrets}).
+ */
+export const configSchema = z
+  .object({
+    models: z
+      .object({
+        parse: modelName,
+        plan: modelName,
+        repair: modelName,
+        summarize: modelName,
+      })
+      .strict(),
+    usage: z
+      .object({
+        maxPerRun: z.number().int().positive(),
+      })
+      .strict(),
+    target: z
+      .object({
+        stagingUrl: z.url({ protocol: /^https?$/ }).optional(),
+        allowProduction: z.boolean().default(false),
+      })
+      .strict()
+      .default({ allowProduction: false }),
+    jira: z
+      .object({
+        baseUrl: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
+        email: z.email(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type QaConfigInput = z.input<typeof configSchema>;
+export type QaConfig = z.output<typeof configSchema>;
+
+export interface QaSecrets {
+  /** From `JIRA_API_TOKEN`. Optional here; commands that call Jira check for it. */
+  jiraApiToken?: string;
+}
+
+export interface LoadedConfig extends QaConfig {
+  secrets: QaSecrets;
+  /** Absolute path of the file the config was read from. */
+  source: string;
+}
+
+export class ConfigError extends Error {
+  override name = 'ConfigError';
+}
+
+/** Turns Zod issues into one readable line per problem, e.g. `jira.email: Required`. */
+function formatIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => {
+      const where = issue.path.length > 0 ? issue.path.join('.') : '(root)';
+      return `  - ${where}: ${issue.message}`;
+    })
+    .join('\n');
+}
+
+/** Validates an already-parsed config object. Throws {@link ConfigError} with every problem listed. */
+export function parseConfig(input: unknown, source = CONFIG_FILE_NAME): QaConfig {
+  const result = configSchema.safeParse(input ?? {});
+  if (!result.success) {
+    throw new ConfigError(`Invalid config in ${source}:\n${formatIssues(result.error)}`);
+  }
+  return result.data;
+}
+
+export function loadSecrets(env: NodeJS.ProcessEnv = process.env): QaSecrets {
+  const token = env.JIRA_API_TOKEN?.trim();
+  return token ? { jiraApiToken: token } : {};
+}
+
+/** Walks up from `startDir` looking for `qa.config.yaml`. */
+export function findConfigFile(startDir: string = process.cwd()): string | undefined {
+  let dir = path.resolve(startDir);
+  for (;;) {
+    const candidate = path.join(dir, CONFIG_FILE_NAME);
+    if (existsSync(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+export interface LoadConfigOptions {
+  /** Explicit config file. Defaults to `$QA_CONFIG`, then the nearest `qa.config.yaml`. */
+  path?: string;
+  /** Directory to start searching from. Defaults to `process.cwd()`. */
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** Reads `qa.config.yaml`, validates it, and adds secrets from the environment. */
+export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
+  const env = options.env ?? process.env;
+  const cwd = options.cwd ?? process.cwd();
+  const explicit = options.path ?? env.QA_CONFIG;
+  const file = explicit ? path.resolve(cwd, explicit) : findConfigFile(cwd);
+
+  if (!file) {
+    throw new ConfigError(
+      `No ${CONFIG_FILE_NAME} found in ${cwd} or any parent folder. ` +
+        `Copy qa.config.example.yaml to ${CONFIG_FILE_NAME} and fill it in.`,
+    );
+  }
+  if (!existsSync(file)) {
+    throw new ConfigError(`Config file not found: ${file}`);
+  }
+
+  let raw: unknown;
+  try {
+    raw = parseYaml(readFileSync(file, 'utf8'));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`Could not parse ${file} as YAML: ${reason}`);
+  }
+
+  return { ...parseConfig(raw, file), secrets: loadSecrets(env), source: file };
+}

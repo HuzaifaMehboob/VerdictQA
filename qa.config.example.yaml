@@ -1,0 +1,19 @@
+# Copy this file to qa.config.yaml (which git ignores) and fill it in.
+# Secrets never go here: put JIRA_API_TOKEN in your environment or in .env.
+
+models:
+  parse: claude-haiku-5-5 # reads tickets into structured criteria
+  plan: claude-sonnet-5-5 # turns criteria into test steps
+  repair: claude-sonnet-5-5 # fixes a failing step
+  summarize: claude-haiku-5-5 # writes the run report
+
+usage:
+  maxPerRun: 50 # stop a run after this many model calls
+
+target:
+  stagingUrl: https://your-demo-app.vercel.app # preview or staging only
+  allowProduction: false # leave false; the agent refuses to run against production
+
+jira:
+  baseUrl: https://your-site.atlassian.net
+  email: you@example.com
