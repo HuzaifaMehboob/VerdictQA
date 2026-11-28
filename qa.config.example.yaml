@@ -2,8 +2,8 @@
 # Secrets never go here: put JIRA_API_TOKEN in your environment or in .env.
 
 models:
-  parse: claude-haiku-5-5 # reads tickets into structured criteria
-  plan: claude-sonnet-5-5 # turns criteria into test steps
+  parse: claude-haiku-5-5 # turns a ticket into structured criteria (flags vague ones)
+  plan: claude-opus-5-5 # writes one Playwright test per criterion
   repair: claude-sonnet-5-5 # fixes a failing step
   summarize: claude-haiku-5-5 # writes the run report
 
