@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QA Demo · Items</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <h1>Items</h1>
+
+      <form id="add-form" data-testid="add-form" autocomplete="off">
+        <label for="item-name" class="visually-hidden">Item name</label>
+        <input
+          id="item-name"
+          data-testid="item-input"
+          name="name"
+          type="text"
+          maxlength="60"
+          placeholder="Add an item…"
+          aria-describedby="form-error"
+        />
+        <button type="submit" id="add-button" data-testid="add-button" disabled>Add</button>
+      </form>
+      <p id="form-error" class="error" data-testid="form-error" role="alert" hidden></p>
+
+      <p id="count" class="count" data-testid="item-count" aria-live="polite"></p>
+
+      <ul id="list" class="list" data-testid="item-list"></ul>
+      <p id="empty" class="empty" data-testid="empty-state" hidden>
+        No items yet. Add your first one above.
+      </p>
+    </main>
+
+    <dialog id="confirm" data-testid="confirm-dialog" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <h2 id="confirm-title">Delete item?</h2>
+        <p>“<span id="confirm-name" data-testid="confirm-name"></span>” will be removed.</p>
+        <div class="actions">
+          <button value="cancel" data-testid="confirm-cancel">Cancel</button>
+          <button value="delete" class="danger" data-testid="confirm-delete">Delete</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

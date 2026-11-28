@@ -1,0 +1,10 @@
+{
+  "name": "@qa/demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tiny static demo app the QA agent tests (deployed on Vercel)",
+  "scripts": {
+    "dev": "npx --yes serve@14 . -l 5173"
+  }
+}
