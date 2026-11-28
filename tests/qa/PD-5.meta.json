@@ -1,0 +1,36 @@
+{
+  "ticket": "PD-5",
+  "title": "Mark item as done",
+  "hash": "6195b36ab99a3d1705f6710da009e6de6b21a5eac6f25d3192c34b50f50680fa",
+  "criteria": [
+    {
+      "id": "AC1",
+      "text": "Given I tick an item's checkbox, its name is shown with a line through it",
+      "vague": false,
+      "reason": "A test can check that the item's name gains a strike-through style after the checkbox is ticked."
+    },
+    {
+      "id": "AC2",
+      "text": "Given an item is ticked and I untick it, the line through it is removed",
+      "vague": false,
+      "reason": "A test can check that the strike-through is no longer applied to the item name after unticking."
+    },
+    {
+      "id": "AC3",
+      "text": "Given there are 3 items and 1 is ticked, the counter reads \"3 items, 2 open\"",
+      "vague": false,
+      "reason": "A test can check that the counter text reads exactly \"3 items, 2 open\" in that state."
+    },
+    {
+      "id": "AC4",
+      "text": "Given I reload the page, ticked items stay ticked",
+      "vague": false,
+      "reason": "A test can check that the checkboxes for previously ticked items are still checked after a page reload."
+    }
+  ],
+  "models": {
+    "parse": "claude-haiku-5-5",
+    "plan": "claude-opus-5-5"
+  },
+  "generatedAt": "2026-11-28T20:09:34.901Z"
+}

@@ -3,12 +3,10 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('PD-1: Add item', () => {
-  test('AC1: typed item appears at the top of the list after pressing Add', async ({
-    page,
-  }, testInfo) => {
+  test('[PD-1#AC1] adding an item places it at the top of the list', async ({ page }, testInfo) => {
     await page.goto('/');
 
-    const input = page.getByLabel('Item name');
+    const input = page.getByRole('textbox', { name: 'Item name' });
     const addButton = page.getByRole('button', { name: 'Add', exact: true });
     const list = page.getByRole('list');
 
@@ -18,25 +16,25 @@ test.describe('PD-1: Add item', () => {
     await input.fill(firstName);
     await expect(addButton).toBeEnabled();
     await addButton.click();
-
-    await expect(list.getByText(firstName)).toBeVisible();
     await expect(list.getByRole('listitem').first()).toContainText(firstName);
 
     await input.fill(secondName);
     await expect(addButton).toBeEnabled();
     await addButton.click();
 
-    await expect(list.getByText(secondName)).toBeVisible();
-    await expect(list.getByRole('listitem').first()).toContainText(secondName);
-    await expect(list.getByRole('listitem').nth(1)).toContainText(firstName);
+    const items = list.getByRole('listitem');
+    await expect(items.first()).toContainText(secondName);
+    await expect(items.first()).toBeVisible();
+    await expect(items.nth(1)).toContainText(firstName);
 
     await page.screenshot({ path: testInfo.outputPath('AC1.png'), fullPage: true });
   });
 
-  test('AC2: Add button is disabled when input is empty or only spaces', async ({
+  test('[PD-1#AC2] Add button is disabled when the input is empty or only spaces', async ({
     page,
   }, testInfo) => {
     await page.goto('/');
+
     const input = page.getByLabel('Item name');
     const addButton = page.getByRole('button', { name: 'Add', exact: true });
 
@@ -53,15 +51,20 @@ test.describe('PD-1: Add item', () => {
     await input.fill('');
     await expect(addButton).toBeDisabled();
 
+    await input.pressSequentially('  ');
+    await expect(addButton).toBeDisabled();
+
     await page.screenshot({ path: testInfo.outputPath('AC2.png'), fullPage: true });
   });
 
-  test('AC3: input is cleared and keeps focus after adding an item', async ({ page }, testInfo) => {
+  test('[PD-1#AC3] clears the input and keeps focus after adding an item', async ({
+    page,
+  }, testInfo) => {
     await page.goto('/');
 
-    const input = page.getByLabel('Item name');
+    const input = page.getByRole('textbox', { name: 'Item name' });
     const addButton = page.getByRole('button', { name: 'Add', exact: true });
-    const itemName = `Item ${Date.now()}`;
+    const itemName = `Milk ${Date.now()}`;
 
     await input.click();
     await input.fill(itemName);
@@ -75,31 +78,32 @@ test.describe('PD-1: Add item', () => {
     await page.screenshot({ path: testInfo.outputPath('AC3.png'), fullPage: true });
   });
 
-  test('AC4: added items persist after reloading the page', async ({ page }, testInfo) => {
+  test('[PD-1#AC4] added items persist after reloading the page', async ({ page }, testInfo) => {
     await page.goto('/');
 
     const input = page.getByRole('textbox', { name: 'Item name' });
     const addButton = page.getByRole('button', { name: 'Add' });
     const list = page.getByRole('list');
 
-    const first = `Persist A ${Date.now()}`;
-    const second = `Persist B ${Date.now()}`;
+    const firstItem = `Persist apple ${Date.now()}`;
+    const secondItem = `Persist banana ${Date.now()}`;
 
-    await input.fill(first);
+    await input.fill(firstItem);
     await expect(addButton).toBeEnabled();
     await addButton.click();
-    await expect(list.getByText(first)).toBeVisible();
+    await expect(list.getByText(firstItem)).toBeVisible();
 
-    await input.fill(second);
+    await input.fill(secondItem);
     await expect(addButton).toBeEnabled();
     await addButton.click();
-    await expect(list.getByText(second)).toBeVisible();
+    await expect(list.getByText(secondItem)).toBeVisible();
 
     await page.reload();
 
-    await expect(list.getByText(first)).toBeVisible();
-    await expect(list.getByText(second)).toBeVisible();
-    await expect(list.getByRole('listitem').first()).toContainText(second);
+    const reloadedList = page.getByRole('list');
+    await expect(reloadedList.getByText(firstItem)).toBeVisible();
+    await expect(reloadedList.getByText(secondItem)).toBeVisible();
+    await expect(reloadedList.getByRole('listitem').first()).toContainText(secondItem);
 
     await page.screenshot({ path: testInfo.outputPath('AC4.png'), fullPage: true });
   });

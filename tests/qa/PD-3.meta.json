@@ -1,0 +1,30 @@
+{
+  "ticket": "PD-3",
+  "title": "Empty state",
+  "hash": "307b621362d266fc8e7894f528d65332c0b8c4011bd5eee2592e1f2b84272dd5",
+  "criteria": [
+    {
+      "id": "AC1",
+      "text": "Given there are no items, the text \"No items yet. Add your first one above.\" is shown",
+      "vague": false,
+      "reason": "A test can check that the exact message text is visible when the list is empty."
+    },
+    {
+      "id": "AC2",
+      "text": "Given I add an item, the empty message is hidden",
+      "vague": false,
+      "reason": "A test can check that the empty-state message is no longer visible after an item is added."
+    },
+    {
+      "id": "AC3",
+      "text": "Given I delete the last item, the empty message is shown again",
+      "vague": false,
+      "reason": "A test can check that the empty-state message becomes visible again after the last item is deleted."
+    }
+  ],
+  "models": {
+    "parse": "claude-haiku-5-5",
+    "plan": "claude-opus-5-5"
+  },
+  "generatedAt": "2026-11-28T20:08:47.284Z"
+}
