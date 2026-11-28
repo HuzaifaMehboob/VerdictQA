@@ -22,7 +22,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/demo/**/*.js'],
+    files: ['apps/demo/app.js'],
     languageOptions: { globals: { ...globals.browser } },
   },
   prettier,
