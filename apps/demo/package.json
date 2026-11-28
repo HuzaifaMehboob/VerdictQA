@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Tiny static demo app the QA agent tests (deployed on Vercel)",
   "scripts": {
-    "dev": "npx --yes serve@14 . -l 5173"
+    "dev": "node serve.js"
   }
 }

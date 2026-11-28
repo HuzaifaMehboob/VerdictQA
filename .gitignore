@@ -12,3 +12,7 @@ qa.config.yaml
 
 # Vercel
 .vercel/
+
+# Playwright
+test-results/
+playwright-report/

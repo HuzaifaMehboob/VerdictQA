@@ -68,6 +68,36 @@ are already set take precedence.
 
 Nested bullets are folded into their parent criterion.
 
+### Generate Playwright tests with AI
+
+Claude is called through the Claude Code CLI in headless mode (`claude -p`),
+using the account it is logged in to. It runs with no tools, no MCP servers,
+no settings and its own system prompt, so it only generates text. Each call
+logs the model, the time it took and the list-price cost.
+
+```sh
+npm run qa -- parse PD-1                    # criteria as JSON (models.parse); flags vague ones
+npm run qa -- generate PD-1 PD-2            # writes tests/qa/PD-1.spec.ts, ... (models.plan)
+npm run qa -- generate --all --tickets docs/jira-tickets.md   # every ticket in a Markdown file
+```
+
+- `--tickets <file.md>` reads tickets from Markdown (`## PD-1 · Title` sections) instead of Jira. It works with `ticket`, `parse` and `generate`.
+- `--base-url <url>` sets the app the tests are written for. It defaults to `target.stagingUrl`, then `http://localhost:5173`. The generator fetches that page once and puts its HTML in the prompt, so have the app running while you generate.
+- Vague criteria (no observable result) get no test. They show up as `test.fixme` with the reason.
+- **Don't edit generated tests by hand.** Improve the prompts in `packages/engine/src/plan.ts` and regenerate. [docs/prompt-notes.md](docs/prompt-notes.md) records each change.
+
+### Run the generated tests
+
+```sh
+npx playwright install chromium     # once
+npm run test:e2e                    # starts the local demo app on :5173 and runs tests/qa
+BASE_URL=https://your-preview.vercel.app npx playwright test tests/qa/PD-1.spec.ts
+```
+
+In PowerShell, set the URL with `$env:BASE_URL="https://..."; npx playwright test`.
+Each test saves a screenshot to `test-results/`, and `playwright-report/` has
+the HTML report.
+
 ## Scripts
 
 | Command                      | What it does                                 |
