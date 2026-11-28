@@ -1,0 +1,56 @@
+import { spawn } from 'node:child_process';
+
+export interface ProcessResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+export interface ProcessOptions {
+  cwd: string;
+  /** Written to stdin, which is then closed. */
+  input?: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+}
+
+/** Runs a command to completion. Injected in tests so no real process starts. */
+export type ProcessRunner = (
+  command: string,
+  args: string[],
+  options: ProcessOptions,
+) => Promise<ProcessResult>;
+
+export class ProcessTimeoutError extends Error {
+  override name = 'ProcessTimeoutError';
+}
+
+/** Spawns without a shell, collects stdout/stderr as text, and kills the process on timeout. */
+export const runProcess: ProcessRunner = (command, args, { cwd, input, env, timeoutMs }) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, windowsHide: true, stdio: 'pipe' });
+    let stdout = '';
+    let stderr = '';
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            child.kill();
+            reject(
+              new ProcessTimeoutError(`${command} did not finish within ${timeoutMs / 1000}s.`),
+            );
+          }, timeoutMs);
+
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+
+    child.stdin.end(input ?? '', 'utf8');
+  });

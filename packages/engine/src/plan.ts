@@ -2,6 +2,7 @@ import { format } from 'prettier';
 import type { Ask } from './claude';
 import type { Ticket } from './jira';
 import type { Criterion } from './parse';
+import { tagTestTitle } from './tags';
 
 export const PLAN_SYSTEM_PROMPT =
   'You write Playwright end-to-end tests in TypeScript. Reply with code only.';
@@ -40,7 +41,7 @@ Criterion ${id}: ${criterion.text}
 ${context ? `\n${context}\n` : ''}
 Rules:
 - Output exactly one test(...) call and nothing else: no imports, no test.describe, no comments outside the test, no explanation, no code fences. \`test\` and \`expect\` from '@playwright/test' are already imported.
-- Title it "${id}: <short summary of the criterion>" and use the signature: test('${id}: ...', async ({ page }, testInfo) => { ... })
+- Give it a plain quoted string title that summarises the criterion (not a template literal), with the signature: test('<short summary>', async ({ page }, testInfo) => { ... })
 - Start with: await page.goto('/');
 - Find elements with page.getByRole, page.getByText, page.getByLabel or page.getByPlaceholder. Do not use CSS or XPath selectors. Base names and roles on the HTML above when it is given; do not guess with broad regexes.
 - Scope locators to the region you mean (for example page.getByRole('list').getByText(name)), because the same text can also appear in dialogs or hidden elements elsewhere on the page.
@@ -121,8 +122,10 @@ export async function writeTest(
   const prompt = planPrompt(input);
   const label = `plan ${input.ticket.key} ${input.criterion.id}`;
 
+  const ref = { ticketKey: input.ticket.key, criterionId: input.criterion.id };
   const attempt = async (text: string): Promise<string> => {
-    const code = extractCode(text);
+    const code = tagTestTitle(extractCode(text), ref);
+    if (!code) throw new PlanError('the test title is not a plain quoted string');
     await checkSyntax(code);
     return code;
   };

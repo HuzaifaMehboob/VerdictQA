@@ -1,0 +1,75 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { runProcess, type ProcessRunner } from './process';
+
+export class RunError extends Error {
+  override name = 'RunError';
+}
+
+/** A sortable, unique run id such as `20261214-103000-a1b2`. */
+export function newRunId(now: Date = new Date()): string {
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  return `${stamp}-${randomBytes(2).toString('hex')}`;
+}
+
+/** Where one run's files go: `<runsDir>/<runId>/{playwright.json, results.json, artifacts/}`. */
+export function runPaths(runsDir: string, runId: string) {
+  const dir = path.join(runsDir, runId);
+  return {
+    dir,
+    report: path.join(dir, 'playwright.json'),
+    results: path.join(dir, 'results.json'),
+    artifacts: path.join(dir, 'artifacts'),
+  };
+}
+
+export interface RunPlaywrightOptions {
+  /** Spec files to run. */
+  files: string[];
+  /** The app under test, passed to playwright.config.ts as BASE_URL. */
+  baseUrl: string;
+  /** Repo root: where playwright.config.ts is. */
+  root: string;
+  runDir: ReturnType<typeof runPaths>;
+  /** Injected for tests. */
+  run?: ProcessRunner;
+  timeoutMs?: number;
+}
+
+/**
+ * Runs `playwright test <files> --reporter=json` from the repo root. The JSON
+ * report, screenshots and traces go into the run folder. A failing test is a
+ * normal outcome; only a run that produces no report is an error.
+ */
+export async function runPlaywright(options: RunPlaywrightOptions): Promise<unknown> {
+  const { runDir, root } = options;
+  await mkdir(runDir.dir, { recursive: true });
+
+  const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
+  const files = options.files.map((file) => path.relative(root, file).split(path.sep).join('/'));
+  const output = await (options.run ?? runProcess)(
+    process.execPath,
+    [cli, 'test', ...files, '--reporter=json', `--output=${runDir.artifacts}`],
+    {
+      cwd: root,
+      timeoutMs: options.timeoutMs ?? 15 * 60_000,
+      env: {
+        ...process.env,
+        BASE_URL: options.baseUrl,
+        PLAYWRIGHT_JSON_OUTPUT_NAME: runDir.report,
+        FORCE_COLOR: '0',
+      },
+    },
+  );
+
+  if (!existsSync(runDir.report)) {
+    const detail = (output.stderr || output.stdout).trim().slice(-1500);
+    throw new RunError(
+      `Playwright exited with code ${output.code} and wrote no report.${detail ? `\n${detail}` : ''}`,
+    );
+  }
+  return JSON.parse(await readFile(runDir.report, 'utf8'));
+}

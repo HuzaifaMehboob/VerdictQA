@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Ask } from './claude';
 import type { Ticket } from './jira';
+import { ticketHash, writeSpecMeta } from './meta';
 import { parseCriteria, type Criterion } from './parse';
 import { fetchPageSnapshot, writeTest } from './plan';
 import { buildSpecFile, type SpecEntry } from './spec';
@@ -30,6 +31,10 @@ export interface GeneratedSpec {
   vague: number;
 }
 
+export function specPathFor(outDir: string, ticketKey: string): string {
+  return path.join(outDir, `${ticketKey}.spec.ts`);
+}
+
 /** Ticket → criteria (parse model) → one test per clear criterion (plan model) → spec file. */
 export async function generateSpec(key: string, options: GenerateOptions): Promise<GeneratedSpec> {
   const log = options.log ?? (() => {});
@@ -50,10 +55,18 @@ export async function generateSpec(key: string, options: GenerateOptions): Promi
     code: codeById.get(criterion.id),
   }));
 
-  const file = path.join(options.outDir, `${ticket.key}.spec.ts`);
+  const file = specPathFor(options.outDir, ticket.key);
   const content = await buildSpecFile(ticket, entries, file);
   await mkdir(options.outDir, { recursive: true });
   await writeFile(file, content, 'utf8');
+  await writeSpecMeta(file, {
+    ticket: ticket.key,
+    title: ticket.title,
+    hash: ticketHash(ticket),
+    criteria,
+    models: { parse: options.models.parse, plan: options.models.plan },
+    generatedAt: new Date().toISOString(),
+  });
   log(`${ticket.key}: wrote ${file}`);
 
   return {
