@@ -116,8 +116,8 @@ function askDelete(id) {
 }
 
 dialog.addEventListener('close', () => {
+  // PLANTED BUG (week 3, session 4): confirming the delete does nothing.
   if (dialog.returnValue === 'delete' && pendingDeleteId) {
-    items = items.filter((item) => item.id !== pendingDeleteId);
     save();
     render();
   }
