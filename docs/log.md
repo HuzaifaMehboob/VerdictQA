@@ -2,6 +2,28 @@
 
 What changed each week, and what was verified.
 
+## Week 6 · Test a real PR end to end (QA-12, QA-14, QA-15)
+
+**Done when:** "you label a PR and the results comment appears without you
+doing anything else." Met on test PR #5.
+
+- **Jobs (QA-14):** webhooks add rows to a SQLite `jobs` table (Node's built-in `node:sqlite`; Drizzle comes in week 7). `apps/api/src/worker.ts` takes the oldest queued job, one at a time. A crash retries up to 2 more times, then the job is marked failed and the PR is told.
+- **Test URL (QA-12):** Vercel creates no GitHub deployments here (confirmed in week 5), so the preview comes from **Vercel's API**: the deployment whose `githubCommitSha` is the PR's commit, waited for while it builds. The fallback is `target.stagingUrl`, then skip. Unsafe targets are refused.
+- **Running:** `tests/qa/` is read at the PR's commit through the GitHub contents API into `runs/jobs/<id>/`, and the worker calls the same `runTickets` as `qa run`. The engine now points Playwright's `testDir` at whatever folder the specs are in.
+- **Comment (QA-15):** one comment per PR, posted as the App: ✓ / ✗ / ⚠, triage reasons, failure screenshot paths (served properly in week 8) and usage. Later runs update it, using a hidden marker. A missing Jira key, or no test URL, gets a short comment.
+
+### Verified
+
+| Check                                                                   | Result                                                                                                                                                                                         |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Re-label PR #5 `ready-for-qa` with the API, smee and worker running     | Job 1 was queued, the worker tested `https://verdictqa.vercel.app` (staging) with the 10 files of `tests/qa` at `2d78b0a`, and **verdictqa-dev[bot]** commented "✓ all 4 of 4 criteria passed" |
+| Re-label again                                                          | Job 2 **updated the same comment** (same id, new run id), no second comment                                                                                                                    |
+| No ticket, no test URL, crash retries, preview lookup, update vs create | Unit tests (job store, worker, URL resolution, comment)                                                                                                                                        |
+
+**Not yet checked live:** the Vercel preview lookup, because `VERCEL_TOKEN` isn't set
+yet. PR #5's commits are empty, so Vercel skipped building them anyway and staging
+was the right fallback.
+
 ## Week 5 · Connect GitHub (QA-11, QA-13)
 
 **Done when:** "labelling a PR `ready-for-qa` in the demo repo logs 'run
