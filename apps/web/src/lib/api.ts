@@ -103,13 +103,18 @@ export interface ReviewFinding {
   title: string;
   body: string;
   inline: boolean;
+  kind: string | null;
+  thumbsUp: number;
+  thumbsDown: number;
+  /** Whether a later commit changed the finding's file (known once the PR closes). */
+  addressed: boolean | null;
 }
 
 export interface ReviewItem {
   id: number;
   repo: string;
   pr: number;
-  trigger: 'label' | 'comment' | 'push';
+  trigger: 'label' | 'comment' | 'push' | 'closed';
   status: 'queued' | 'running' | 'done' | 'failed';
   headSha: string | null;
   summary: string | null;

@@ -15,7 +15,12 @@ const SEVERITY_STYLE = {
   P2: 'bg-muted text-muted-foreground',
 } as const;
 
-const TRIGGER = { label: 'label', comment: '@verdictqa review', push: 'push' } as const;
+const TRIGGER = {
+  label: 'label',
+  comment: '@verdictqa review',
+  push: 'push',
+  closed: 'closed',
+} as const;
 
 /** Code reviews (week 15): every review with its findings, newest first. */
 export default function ReviewsPage() {
@@ -184,6 +189,15 @@ function ReviewCard({ review }: { review: ReviewItem }) {
                   {!finding.inline && (
                     <span className="text-xs text-muted-foreground">(in the summary)</span>
                   )}
+                  {finding.kind && (
+                    <span className="text-xs text-muted-foreground">{finding.kind}</span>
+                  )}
+                  {(finding.thumbsUp > 0 || finding.thumbsDown > 0) && (
+                    <span className="text-xs text-muted-foreground">
+                      👍 {finding.thumbsUp} · 👎 {finding.thumbsDown}
+                    </span>
+                  )}
+                  {finding.addressed && <span className="text-xs text-green-700">addressed</span>}
                 </p>
                 <p className="text-sm text-muted-foreground">{finding.body}</p>
               </li>
