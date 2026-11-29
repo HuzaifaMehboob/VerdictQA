@@ -90,6 +90,10 @@ describe('decideEvent', () => {
     expect(
       decideReview('pull_request', pullRequest({ action: 'synchronize', labels: [READY_LABEL] })),
     ).toMatchObject({ kind: 'ignore' });
+    expect(decideReview('pull_request', pullRequest({ action: 'closed', labels: [] }))).toEqual({
+      kind: 'review',
+      review: { ...repo, trigger: 'closed' },
+    });
     // The QA flow does not react to the review label.
     expect(
       decideEvent('pull_request', pullRequest({ label: REVIEW_LABEL, labels: [REVIEW_LABEL] })),

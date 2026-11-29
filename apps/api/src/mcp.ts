@@ -1,5 +1,5 @@
 // VerdictQA as an MCP server (stdio), so Claude Code or another MCP client can
-// read runs and re-run them. Registered for this repo in .mcp.json; in Docker:
+// read runs, re-run them, and list code review findings. Registered for this repo in .mcp.json; in Docker:
 //   docker compose exec -T api verdictqa mcp
 //
 // It opens the database directly, so it has the same access as the person
@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { openDb, RunStore, schema } from '@qa/db';
+import { openDb, ReviewStore, RunStore, schema } from '@qa/db';
 import { loadDotEnv } from '@qa/engine';
 import { loadConfig } from '@qa/shared';
 import { z } from 'zod';
@@ -21,6 +21,7 @@ const root = repoRoot();
 const config = loadConfig({ cwd: root });
 const db = openDb(dbPathFor(root, process.env.QA_DB_PATH));
 const runs = new RunStore(db);
+const reviews = new ReviewStore(db);
 const artifactsDir = artifactsDirFor(root, process.env.QA_ARTIFACTS_DIR);
 const publicUrl = (
   process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`
@@ -109,6 +110,33 @@ server.registerTool(
     } catch (error) {
       return failure((error as Error).message);
     }
+  },
+);
+
+server.registerTool(
+  'list_findings',
+  {
+    title: 'List code review findings',
+    description:
+      'Findings from VerdictQA code reviews of a repo (optionally one PR), newest review first: file, line, severity, kind, title, body, and the team feedback (👍/👎, addressed). Use it to fix what the review found.',
+    inputSchema: {
+      repo: z.string().describe('owner/name'),
+      pr: z.number().int().positive().optional(),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ repo, pr }) => {
+    const page = reviews.list({ repos: [repo], repo, pageSize: 100 });
+    const matching = page.reviews.filter((review) => pr === undefined || review.pr === pr);
+    return json(
+      matching.map((review) => ({
+        pr: review.pr,
+        commit: review.headSha,
+        reviewUrl: review.reviewUrl,
+        confidence: review.confidence,
+        findings: review.findings,
+      })),
+    );
   },
 );
 

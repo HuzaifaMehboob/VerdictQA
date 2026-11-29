@@ -51,13 +51,22 @@ describe('reviewOnce', () => {
     store = new ReviewStore(db);
     root = mkdtempSync(path.join(tmpdir(), 'qa-review-'));
     github = {
-      upsertComment: vi.fn(),
+      upsertComment: vi.fn(async () => 'https://github.com/acme/shop/pull/8#issuecomment-1'),
       downloadDir: vi.fn(),
-      getPullRequest: vi.fn(async () => ({ title: 'Add tax', description: '', headSha: SHA })),
+      getPullRequest: vi.fn(async () => ({
+        title: 'Add tax',
+        description: '',
+        headSha: SHA,
+        branch: 'feature/add-tax',
+      })),
       getPullDiff: vi.fn(async () => DIFF),
       readFile: vi.fn(async () => undefined),
       installationToken: vi.fn(async () => 'ghs_token'),
       createReview: vi.fn(async () => 'https://github.com/acme/shop/pull/8#pullrequestreview-1'),
+      listReviewComments: vi.fn(async () => [{ id: 555, path: 'src/cart.js', line: 12 }]),
+      getReactions: vi.fn(async () => ({ up: 0, down: 0 })),
+      changedFiles: vi.fn(async () => []),
+      createCheckRun: vi.fn(async () => {}),
     };
     claude = vi.fn(async (request: AskClaudeRequest) =>
       request.label === 'verify'
@@ -67,6 +76,7 @@ describe('reviewOnce', () => {
               path: 'src/cart.js',
               line: 12,
               severity: 'P0',
+              kind: 'logic-error',
               title: 'Tax added twice',
               body: 'checkout.js:40 already adds tax. Ping @owner.',
             },
@@ -74,6 +84,7 @@ describe('reviewOnce', () => {
               path: 'src/checkout.js',
               line: 40,
               severity: 'P1',
+              kind: 'api-contract',
               title: 'Caller',
               body: 'Adds tax.',
             },
@@ -259,6 +270,116 @@ describe('reviewOnce', () => {
       await reviewOnce(store, deps);
       // One call left: the review itself, no verifier.
       expect(claude).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('one comment, feedback and checks (week 16)', () => {
+    it('updates the code review part of the one PR comment and adds an advisory check', async () => {
+      await reviewOnce(store, deps);
+      const [target, body] = github.upsertComment.mock.calls[0]!;
+      expect(target).toMatchObject({ repo: REPO, pr: 8, sha: SHA });
+      expect(body).toContain('<!-- verdictqa:review-section -->');
+      expect(body).toContain('2 findings · 1 P0 · 1 P1 · merge confidence **2/5**');
+      expect(body).toContain(
+        '[see the review](https://github.com/acme/shop/pull/8#pullrequestreview-1)',
+      );
+      expect(github.createCheckRun.mock.calls[0]![1]).toMatchObject({
+        conclusion: 'neutral',
+        title: '2 P0/P1 findings to look at',
+      });
+      // The inline comment is linked, for reading its reactions later.
+      expect(github.listReviewComments).toHaveBeenCalledWith(expect.anything(), 1);
+      expect(store.feedbackTargets(REPO)).toEqual([expect.objectContaining({ commentId: 555 })]);
+    });
+
+    it('still finishes when the App lacks the Checks permission', async () => {
+      github.createCheckRun.mockRejectedValue(
+        Object.assign(new Error('forbidden'), { status: 403 }),
+      );
+      await reviewOnce(store, deps);
+      expect(store.get(1)?.status).toBe('done');
+      expect(github.createReview).toHaveBeenCalledOnce();
+    });
+
+    it('never fails (and so never re-posts) when a step after the review breaks', async () => {
+      github.upsertComment.mockRejectedValue(new Error('GitHub is down'));
+      await reviewOnce(store, deps);
+      expect(store.get(1)?.status).toBe('done');
+    });
+
+    it("stops reporting a kind the team 👎'd, in the repo's next reviews", async () => {
+      await reviewOnce(store, deps);
+      github.getReactions.mockResolvedValue({ up: 0, down: 1 });
+      store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'label' });
+      claude.mockClear();
+      await reviewOnce(store, deps);
+      expect(github.getReactions).toHaveBeenCalledWith(expect.anything(), 555);
+      expect(claude.mock.calls[0]![0].prompt).toContain('never report them: logic-error');
+      const review = github.createReview.mock.calls[1]![1];
+      expect(review.comments).toEqual([]);
+      expect(review.body).toContain('1 turned off by team feedback');
+    });
+
+    it("says which of the ticket's criteria the diff touches", async () => {
+      github.getPullRequest.mockResolvedValue({
+        title: 'PD-2: Delete item',
+        description: '',
+        headSha: SHA,
+        branch: 'feature/delete',
+      });
+      deps.getTicket = vi.fn(async () => ({
+        key: 'PD-2',
+        title: 'Delete item',
+        url: 'u',
+        description: '',
+        acceptanceCriteria: ['A dialog asks first', 'Confirming removes it'],
+      }));
+      claude.mockImplementation(async (request: AskClaudeRequest) =>
+        request.label === 'verify'
+          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          : {
+              ...answer([]),
+              text: JSON.stringify({
+                summary: 's',
+                confidence: 4,
+                findings: [],
+                criteria: [{ id: 'AC1', touched: true, note: 'adds the dialog' }],
+              }),
+            },
+      );
+      await reviewOnce(store, deps);
+      expect(deps.getTicket).toHaveBeenCalledWith('PD-2');
+      expect(claude.mock.calls[0]![0].prompt).toContain('- AC2: Confirming removes it');
+      const body = github.upsertComment.mock.calls[0]![1] as string;
+      expect(body).toContain('- ✓ AC1: adds the dialog');
+      expect(body).toContain('- ✗ AC2: not reviewed');
+    });
+
+    it('records reactions and addressed findings when the PR closes, posting nothing', async () => {
+      await reviewOnce(store, deps);
+      github.getPullRequest.mockResolvedValue({
+        title: 'Add tax',
+        description: '',
+        headSha: 'final-sha',
+        branch: 'feature/add-tax',
+      });
+      github.changedFiles.mockResolvedValue(['src/cart.js']);
+      github.getReactions.mockResolvedValue({ up: 2, down: 0 });
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'closed' });
+      claude.mockClear();
+      await reviewOnce(store, deps);
+      expect(claude).not.toHaveBeenCalled();
+      expect(github.createReview).toHaveBeenCalledOnce();
+      expect(github.changedFiles).toHaveBeenCalledWith(expect.anything(), SHA, 'final-sha');
+      const { findings } = store.list({ repos: [REPO] }).reviews[0]!;
+      expect(findings.map((f) => [f.path, f.addressed, f.thumbsUp])).toEqual([
+        ['src/cart.js', true, 2],
+        ['src/checkout.js', false, 0],
+      ]);
+      expect(store.get(2)).toMatchObject({
+        status: 'done',
+        error: expect.stringMatching(/feedback/),
+      });
     });
   });
 

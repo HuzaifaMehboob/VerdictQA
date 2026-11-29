@@ -1,13 +1,17 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { App } from '@octokit/app';
+import { COMMENT_MARKER, mergeComment } from './comment-sections';
 
 /**
  * What the worker needs from GitHub, acting as the GitHub App installation
  * that sent the webhook. An interface so the worker can be tested without GitHub.
  */
 export interface GitHubPort {
-  /** Creates the agent's comment on the PR, or updates it if one exists. Returns its URL. */
+  /**
+   * Creates the agent's one comment on the PR, or updates its section (QA, or
+   * code review when the body starts with REVIEW_SECTION_MARKER). Returns its URL.
+   */
   upsertComment(target: PrTarget, body: string): Promise<string>;
   /**
    * Downloads the files directly in `dir` at commit `sha` into `dest`.
@@ -24,6 +28,24 @@ export interface GitHubPort {
   installationToken(installationId: number): Promise<string>;
   /** Posts one review (summary + inline comments) on the PR's head commit. Returns its URL. */
   createReview(target: PrTarget, review: NewPullReview): Promise<string>;
+  /** The inline comments of one review, for reading their reactions later. */
+  listReviewComments(
+    target: PullTarget,
+    reviewId: number,
+  ): Promise<{ id: number; path: string; line: number | null }[]>;
+  /** 👍 and 👎 on an inline review comment. */
+  getReactions(target: PullTarget, commentId: number): Promise<{ up: number; down: number }>;
+  /** Files changed between two commits. */
+  changedFiles(target: PullTarget, base: string, head: string): Promise<string[]>;
+  /** An advisory check on the commit; needs the App's Checks permission. */
+  createCheckRun(target: PrTarget, check: NewCheckRun): Promise<void>;
+}
+
+export interface NewCheckRun {
+  /** Advisory: never "failure", so it never blocks a merge on its own. */
+  conclusion: 'success' | 'neutral';
+  title: string;
+  summary: string;
 }
 
 /** A PR without a known commit yet: what a review request starts from. */
@@ -33,6 +55,8 @@ export interface PullRequestInfo {
   title: string;
   description: string;
   headSha: string;
+  /** The head branch, for finding a Jira key. */
+  branch: string;
 }
 
 export interface NewPullReview {
@@ -50,7 +74,7 @@ export interface PrTarget {
 }
 
 /** Marks the agent's own comment, so a new run updates it instead of adding another. */
-export const COMMENT_MARKER = '<!-- verdictqa:results -->';
+export { COMMENT_MARKER, REVIEW_SECTION_MARKER } from './comment-sections';
 
 export function createGitHub({
   appId,
@@ -66,7 +90,7 @@ export function createGitHub({
     async upsertComment({ repo, pr, installationId }, body) {
       const octokit = await client(installationId);
       const [owner, name] = repo.split('/') as [string, string];
-      let existing: { id: number | bigint } | undefined;
+      let existing: { id: number | bigint; body?: string | null } | undefined;
       for (let page = 1; !existing; page++) {
         const { data } = await octokit.request(
           'GET /repos/{owner}/{repo}/issues/{issue_number}/comments',
@@ -75,18 +99,19 @@ export function createGitHub({
         existing = data.find((comment) => comment.body?.includes(COMMENT_MARKER));
         if (data.length < 100) break;
       }
+      const merged = mergeComment(existing?.body ?? undefined, body);
       const response = existing
         ? await octokit.request('PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}', {
             owner,
             repo: name,
             comment_id: Number(existing.id),
-            body,
+            body: merged,
           })
         : await octokit.request('POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
             owner,
             repo: name,
             issue_number: pr,
-            body,
+            body: merged,
           });
       return response.data.html_url;
     },
@@ -99,7 +124,12 @@ export function createGitHub({
         repo: name,
         pull_number: pr,
       });
-      return { title: data.title, description: data.body ?? '', headSha: data.head.sha };
+      return {
+        title: data.title,
+        description: data.body ?? '',
+        headSha: data.head.sha,
+        branch: data.head.ref,
+      };
     },
 
     async getPullDiff({ repo, pr, installationId }) {
@@ -156,6 +186,58 @@ export function createGitHub({
         },
       );
       return data.html_url;
+    },
+
+    async listReviewComments({ repo, pr, installationId }, reviewId) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request(
+        'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments',
+        { owner, repo: name, pull_number: pr, review_id: reviewId, per_page: 100 },
+      );
+      return data.map((comment) => ({
+        id: Number(comment.id),
+        path: comment.path,
+        line: (comment as { line?: number | null }).line ?? null,
+      }));
+    },
+
+    async getReactions({ repo, installationId }, commentId) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request(
+        'GET /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions',
+        { owner, repo: name, comment_id: commentId, per_page: 100 },
+      );
+      return {
+        up: data.filter((reaction) => reaction.content === '+1').length,
+        down: data.filter((reaction) => reaction.content === '-1').length,
+      };
+    },
+
+    async changedFiles({ repo, installationId }, base, head) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request('GET /repos/{owner}/{repo}/compare/{basehead}', {
+        owner,
+        repo: name,
+        basehead: `${base}...${head}`,
+      });
+      return (data.files ?? []).map((file) => file.filename);
+    },
+
+    async createCheckRun({ repo, sha, installationId }, { conclusion, title, summary }) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      await octokit.request('POST /repos/{owner}/{repo}/check-runs', {
+        owner,
+        repo: name,
+        name: 'VerdictQA review',
+        head_sha: sha,
+        status: 'completed',
+        conclusion,
+        output: { title, summary },
+      });
     },
 
     async downloadDir({ repo, sha, installationId }, dir, dest) {

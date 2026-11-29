@@ -1,7 +1,14 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { MAX_ATTEMPTS, type Review, type ReviewStore } from '@qa/db';
-import { askClaude, UsageMeter, type AskClaudeRequest, type ClaudeAnswer } from '@qa/engine';
+import {
+  askClaude,
+  findIssueKey,
+  UsageMeter,
+  type AskClaudeRequest,
+  type ClaudeAnswer,
+  type Ticket,
+} from '@qa/engine';
 import {
   diffHash,
   gateFiles,
@@ -11,10 +18,19 @@ import {
   reviewBody,
   reviewDiff,
   reviewSalt,
+  reviewSection,
+  type CriterionRef,
+  type ReviewResult,
 } from '@qa/review';
 import { withRepoSettings, type LoadedConfig, type RepoSettings } from '@qa/shared';
-import type { GitHubPort } from '../github/github-app';
+import {
+  REVIEW_SECTION_MARKER,
+  type GitHubPort,
+  type PrTarget,
+  type PullRequestInfo,
+} from '../github/github-app';
 import { checkoutCommit, type CheckoutOptions } from './checkout';
+import { recordAddressed, syncReactions } from './review-feedback';
 
 export interface ReviewDeps {
   github: GitHubPort;
@@ -29,6 +45,8 @@ export interface ReviewDeps {
   /** Injected for tests; default the real Claude Code call and git checkout. */
   claude?: (request: AskClaudeRequest) => Promise<ClaudeAnswer>;
   checkout?: (options: CheckoutOptions) => Promise<void>;
+  /** Reads the PR's Jira ticket, so the review can say which criteria the diff touches. */
+  getTicket?: (key: string) => Promise<Ticket>;
   log?: (line: string) => void;
 }
 
@@ -50,6 +68,15 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
     ...withRepoSettings(deps.config, deps.repoSettings?.(review.repo)),
   };
   const settings = config.review;
+
+  // A closed PR: record the team's reactions and which findings were addressed; post nothing.
+  if (review.trigger === 'closed') {
+    const pull = await deps.github.getPullRequest(review);
+    const comments = await syncReactions(review, deps, { onlyThisPr: true });
+    const findings = await recordAddressed(review, pull.headSha, deps);
+    return skip(review, deps, `feedback recorded (${comments} comments, ${findings} findings)`);
+  }
+
   if (!settings.enabled) return skip(review, deps, 'code review is off in the repo settings');
   if (review.trigger === 'push' && !settings.onPush) {
     return skip(review, deps, 'reviews on push are off in the repo settings');
@@ -84,6 +111,12 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
     fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
     findings: deps.reviews.postedFindings(review.repo, review.pr),
   };
+  // Fresh 👍/👎 first, so a kind the team just turned off is already left out.
+  await syncReactions(review, deps).catch((error: Error) =>
+    log(`review ${review.id}: could not read reactions: ${error.message}`),
+  );
+  const suppressedKinds = deps.reviews.suppressedKinds(review.repo);
+  const criteria = await ticketCriteria(pull, review, deps);
 
   const dir = path.join(deps.root, 'runs', 'reviews', String(review.id));
   await rm(dir, { recursive: true, force: true });
@@ -115,6 +148,8 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       strictness: settings.strictness,
       ignorePaths: settings.ignorePaths,
       rules,
+      ...(criteria && { criteria }),
+      suppressedKinds,
       repoDir: dir,
       previous,
       log,
@@ -157,6 +192,10 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
     log(
       `review ${review.id}: ${result.inline.length} inline, ${result.general.length} in summary, ${total.calls} model call(s)`,
     );
+    // The review is posted: what follows must never fail the job (a retry would post it twice).
+    await afterReview(review, target, reviewUrl, result, deps).catch((error: Error) =>
+      log(`review ${review.id}: follow-up step failed: ${error.message}`),
+    );
     return reviewUrl;
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -165,6 +204,71 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
 
 /** The team's review rules, read from the PR's head commit. */
 export const RULES_FILE = '.verdictqa/rules.md';
+
+/** The linked Jira ticket's criteria (key from the branch, then the title), if any. */
+async function ticketCriteria(
+  pull: PullRequestInfo,
+  review: Review,
+  deps: ReviewDeps,
+): Promise<{ ticket: string; items: CriterionRef[] } | undefined> {
+  const key = findIssueKey(pull.branch, pull.title);
+  if (!key || !deps.getTicket) return undefined;
+  try {
+    const ticket = await deps.getTicket(key);
+    const items = ticket.acceptanceCriteria.map((text, index) => ({ id: `AC${index + 1}`, text }));
+    return items.length > 0 ? { ticket: key, items } : undefined;
+  } catch (error) {
+    deps.log?.(`review ${review.id}: could not read ${key}: ${(error as Error).message}`);
+    return undefined;
+  }
+}
+
+/**
+ * After the review is posted: link its inline comments (for reading
+ * reactions later), update the code review part of the one PR comment, and
+ * add an advisory Check Run. The Check Run needs the App's Checks permission;
+ * without it, it is skipped.
+ */
+async function afterReview(
+  review: Review,
+  target: PrTarget,
+  reviewUrl: string,
+  result: ReviewResult,
+  deps: ReviewDeps,
+): Promise<void> {
+  const reviewId = Number(/pullrequestreview-(\d+)/.exec(reviewUrl)?.[1]);
+  if (reviewId && result.inline.length > 0) {
+    const comments = await deps.github.listReviewComments(review, reviewId);
+    deps.reviews.setCommentIds(
+      review.id,
+      comments.flatMap((comment) =>
+        comment.line === null
+          ? []
+          : [{ path: comment.path, line: comment.line, commentId: comment.id }],
+      ),
+    );
+  }
+
+  await deps.github.upsertComment(
+    target,
+    `${REVIEW_SECTION_MARKER}\n${reviewSection({ ...result, reviewUrl, sha: target.sha })}`,
+  );
+
+  const serious = [...result.inline, ...result.general].filter((f) => f.severity !== 'P2').length;
+  try {
+    await deps.github.createCheckRun(target, {
+      conclusion: serious > 0 ? 'neutral' : 'success',
+      title:
+        serious > 0
+          ? `${serious} P0/P1 finding${serious === 1 ? '' : 's'} to look at`
+          : 'No P0 or P1 findings',
+      summary: result.summary || 'See the review on the PR.',
+    });
+  } catch (error) {
+    if ((error as { status?: number }).status !== 403) throw error;
+    deps.log?.(`review ${review.id}: no Check Run (the GitHub App needs the Checks permission)`);
+  }
+}
 
 function skip(review: Review, deps: ReviewDeps, reason: string): undefined {
   deps.reviews.skip(review.id, reason);
