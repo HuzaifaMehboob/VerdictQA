@@ -9,10 +9,11 @@ import {
   ReviewAnswerError,
   type Finding,
   type PostedFinding,
+  type CriterionCoverage,
   type Strictness,
 } from './findings';
 import { chunkFiles, gateFiles, type SkippedFile } from './gate';
-import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt } from './prompt';
+import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
 import { verifyFindings } from './verify';
 
 /** About 15k tokens of numbered diff per model call. */
@@ -41,6 +42,10 @@ export interface ReviewDiffOptions {
   ignorePaths?: string[];
   /** The team's .verdictqa/rules.md, read from the checkout. */
   rules?: string;
+  /** The linked Jira ticket's criteria: the review says which ones the diff touches. */
+  criteria?: { ticket: string; items: CriterionRef[] };
+  /** Kinds the team turned off with 👎: dropped, and the model is told not to report them. */
+  suppressedKinds?: string[];
   maxChunkChars?: number;
   log?: (line: string) => void;
 }
@@ -59,6 +64,10 @@ export interface ReviewResult {
   /** How many findings the verifier rejected, and how many were already posted. */
   rejected: number;
   repeated: number;
+  /** Findings dropped because the team turned their kind off. */
+  suppressed: number;
+  /** Per criterion: touched by any part of the diff; missing when no ticket was given. */
+  criteria?: CriterionCoverage[];
   /** Hashes of the files reviewed now or unchanged, for the next review to compare. */
   fileHashes: Record<string, string>;
 }
@@ -86,6 +95,8 @@ export async function reviewDiff({
   strictness = 'medium',
   ignorePaths = [],
   rules,
+  criteria,
+  suppressedKinds = [],
   maxChunkChars = DEFAULT_CHUNK_CHARS,
   log = () => {},
 }: ReviewDiffOptions): Promise<ReviewResult> {
@@ -114,6 +125,7 @@ export async function reviewDiff({
   const summaries: string[] = [];
   const confidences: number[] = [];
   const found: Finding[] = [];
+  const coverage = new Map<string, CriterionCoverage>();
   for (const [index, files] of chunks.entries()) {
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
     const answer = await askValidated({
@@ -129,6 +141,8 @@ export async function reviewDiff({
           parts: chunks.length,
           rules,
           strictness,
+          criteria,
+          suppressedKinds,
         }),
         step: 'review',
         label,
@@ -143,6 +157,11 @@ export async function reviewDiff({
     if (answer.summary) summaries.push(answer.summary);
     confidences.push(answer.confidence);
     found.push(...answer.findings);
+    // A criterion counts as touched if any part of the diff touches it.
+    for (const item of answer.criteria ?? []) {
+      const seen = coverage.get(item.id);
+      if (!seen || (!seen.touched && item.touched)) coverage.set(item.id, item);
+    }
   }
 
   const verified =
@@ -156,7 +175,8 @@ export async function reviewDiff({
           rules,
         })
       : { confirmed: found, rejected: [] };
-  const { fresh, repeated } = dropPosted(verified.confirmed, previous.findings ?? []);
+  const allowed = verified.confirmed.filter((finding) => !suppressedKinds.includes(finding.kind));
+  const { fresh, repeated } = dropPosted(allowed, previous.findings ?? []);
 
   const covered = [...reviewed, ...unchanged];
   return {
@@ -168,6 +188,12 @@ export async function reviewDiff({
     ...placeFindings(fresh, reviewed, maxInline, strictness),
     rejected: verified.rejected.length,
     repeated: repeated.length,
+    suppressed: verified.confirmed.length - allowed.length,
+    ...(criteria?.items.length && {
+      criteria: criteria.items.map(
+        (item) => coverage.get(item.id) ?? { id: item.id, touched: false, note: 'not reviewed' },
+      ),
+    }),
     fileHashes: Object.fromEntries(covered.map((file) => [file.path, hashes.get(file.path)!])),
   };
 }

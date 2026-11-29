@@ -1,5 +1,5 @@
 import type { DiffFile } from './diff';
-import type { Strictness } from './findings';
+import { KINDS, type Strictness } from './findings';
 
 /** The only tools the reviewer gets: reading the repo, never running or changing anything. */
 export const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob'];
@@ -27,11 +27,14 @@ const STRICTNESS_NOTE: Record<Strictness, string> = {
 export function rulesSection(rules: string | undefined): string {
   const text = rules?.trim().slice(0, RULES_LIMIT);
   return text
-    ? `Team rules for this repository (from .verdictqa/rules.md). Apply them; a finding that applies a rule is valid even when the rule is about conventions:
-${text}
-
-`
+    ? `Team rules for this repository (from .verdictqa/rules.md). Apply them; a finding that applies a rule is valid even when the rule is about conventions:\n${text}\n\n`
     : '';
+}
+
+/** A Jira acceptance criterion, for checking whether the diff touches it. */
+export interface CriterionRef {
+  id: string;
+  text: string;
 }
 
 export interface ReviewPromptInput {
@@ -42,6 +45,10 @@ export interface ReviewPromptInput {
   parts: number;
   rules?: string;
   strictness?: Strictness;
+  /** The linked ticket's acceptance criteria; the reviewer says which ones the diff touches. */
+  criteria?: { ticket: string; items: CriterionRef[] };
+  /** Finding kinds the team turned off with 👎: never report them. */
+  suppressedKinds?: string[];
 }
 
 export function reviewPrompt({
@@ -52,6 +59,8 @@ export function reviewPrompt({
   parts,
   rules,
   strictness = 'medium',
+  criteria,
+  suppressedKinds = [],
 }: ReviewPromptInput): string {
   const about = description?.trim()
     ? description.trim().slice(0, DESCRIPTION_LIMIT)
@@ -59,6 +68,24 @@ export function reviewPrompt({
   const diff = files
     .map((file) => `### ${file.path} (${file.status})\n${file.numbered}`)
     .join('\n\n');
+  const criteriaBlock = criteria?.items.length
+    ? `Jira ticket ${criteria.ticket}, acceptance criteria:\n${criteria.items
+        .map((item) => `- ${item.id}: ${item.text}`)
+        .join('\n')}\n\n`
+    : '';
+  const criteriaField = criteria?.items.length
+    ? `,\n "criteria": [{"id": "<criterion id>", "touched": true | false, "note": "<one short sentence: what in this diff implements it, or that nothing does>"}]`
+    : '';
+  const notes = [
+    'Severity: P0 = breaks behaviour, loses data or is unsafe; P1 = a bug in some cases or a broken contract; P2 = worth a second look.',
+    `Kind: one of ${KINDS.join(', ')}.`,
+    'Point every finding at a numbered line of this diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.',
+    'Return "findings": [] when you find no real problem.',
+    STRICTNESS_NOTE[strictness],
+    suppressedKinds.length > 0 &&
+      `The team turned these kinds off for this repository; never report them: ${suppressedKinds.join(', ')}.`,
+  ].filter(Boolean);
+
   return `Pull request: ${title}
 Description:
 ${about}
@@ -67,17 +94,10 @@ Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}. Each kept or add
 
 ${diff}
 
-${rulesSection(rules)}Reply with only this JSON object:
+${criteriaBlock}${rulesSection(rules)}Reply with only this JSON object:
 {"summary": "<1-3 sentences: what the change does and its main risk, or that you found no problems>",
  "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
- "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]}
+ "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]${criteriaField}}
 
-Severity: P0 = breaks behaviour, loses data or is unsafe; P1 = a bug in some cases or a broken contract; P2 = worth a second look.
-Point every finding at a numbered line of this diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.
-Return "findings": [] when you find no real problem.${
-    STRICTNESS_NOTE[strictness]
-      ? `
-${STRICTNESS_NOTE[strictness]}`
-      : ''
-  }`;
+${notes.join('\n')}`;
 }
