@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { countResults, parsePlaywrightReport, reportErrors } from '../src/results';
+import { countResults, outcomeOf, parsePlaywrightReport, reportErrors } from '../src/results';
 
 const root = path.resolve('/repo');
 const artifact = (...parts: string[]) => path.join(root, 'runs', 'r1', 'artifacts', ...parts);
@@ -65,6 +65,11 @@ const report = {
                           contentType: 'application/zip',
                           path: artifact('pd2-ac4', 'trace.zip'),
                         },
+                        {
+                          name: 'error-context',
+                          contentType: 'text/markdown',
+                          path: artifact('pd2-ac4', 'error-context.md'),
+                        },
                       ],
                     },
                   ],
@@ -118,6 +123,7 @@ describe('parsePlaywrightReport', () => {
     );
     expect(failed.screenshots).toEqual(['runs/r1/artifacts/pd2-ac4/test-failed-1.png']);
     expect(failed.trace).toBe('runs/r1/artifacts/pd2-ac4/trace.zip');
+    expect(failed.errorContext).toBe('runs/r1/artifacts/pd2-ac4/error-context.md');
   });
 
   it('keeps the title of untagged tests', () => {
@@ -134,12 +140,27 @@ describe('reportErrors and countResults', () => {
     expect(reportErrors(report)).toEqual(['Error: Timed out waiting for the web server']);
   });
 
-  it('counts each status', () => {
+  it('counts outcomes: an untriaged failure needs attention, a skipped test is vague', () => {
     expect(countResults(parsePlaywrightReport(report, root))).toEqual({
       total: 4,
       passed: 2,
-      failed: 1,
-      skipped: 1,
+      realBugs: 0,
+      attention: 1,
+      vague: 1,
     });
+  });
+});
+
+describe('outcomeOf', () => {
+  const failed = { title: 't', status: 'fail' as const, durationMs: 1, screenshots: [] };
+
+  it('maps triage verdicts to outcomes', () => {
+    expect(outcomeOf({ ...failed, triage: { verdict: 'real_bug', reason: 'r' } })).toBe('real_bug');
+    expect(
+      outcomeOf({ ...failed, triage: { verdict: 'broken_test', reason: 'r', repaired: false } }),
+    ).toBe('attention');
+    expect(outcomeOf({ ...failed, triage: { verdict: 'unknown', reason: 'r' } })).toBe('attention');
+    expect(outcomeOf({ ...failed, status: 'pass' })).toBe('pass');
+    expect(outcomeOf({ ...failed, status: 'skip' })).toBe('vague');
   });
 });

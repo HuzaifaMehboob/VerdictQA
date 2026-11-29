@@ -1,7 +1,8 @@
 import type { Ticket } from './jira';
 import type { Criterion } from './parse';
-import type { CriterionResult } from './results';
+import { outcomeOf, type CriterionResult, type Outcome } from './results';
 import type { PreparedSpec, TestRun } from './run';
+import type { UsageReport } from './usage';
 
 /** Terminal output for the CLI commands. */
 
@@ -37,12 +38,35 @@ export function formatCriteria(
   return lines.join('\n');
 }
 
-const MARK: Record<CriterionResult['status'], string> = { pass: '✓', fail: '✗', skip: '-' };
+const MARK: Record<Outcome, string> = { pass: '✓', real_bug: '✗', attention: '⚠', vague: '⚠' };
 
 /** Indents a failure detail under its criterion; blank lines stay empty. */
 const indentDetail = (line: string) => (line.trim() ? `         ${line}` : '');
 
-/** ✓ / ✗ per criterion, grouped by ticket, with the error and screenshot of each failure. */
+/** What follows the title: the time, or why the criterion needs a look. */
+function verdictText(result: CriterionResult): string {
+  const time = `${(result.durationMs / 1000).toFixed(1)}s`;
+  const { triage } = result;
+  switch (outcomeOf(result)) {
+    case 'pass':
+      return triage?.repaired ? `(${time}, test repaired: ${triage.reason})` : `(${time})`;
+    case 'vague':
+      return '— vague criterion, no test';
+    case 'real_bug':
+      return `— real bug: ${triage!.reason}`;
+    case 'attention':
+      if (triage?.verdict === 'broken_test')
+        return `— test could not be repaired: ${triage.reason}`;
+      if (triage?.verdict === 'unknown') return `— could not triage: ${triage.reason}`;
+      return '— failed (not triaged)';
+  }
+}
+
+/**
+ * One line per criterion, grouped by ticket: ✓ pass, ✗ real bug, ⚠ vague or
+ * unrepaired. Failures show the error, screenshot and trace. Then the totals
+ * and the run's model usage.
+ */
 export function formatRun(run: TestRun, specs: PreparedSpec[] = []): string {
   const lines = [`Run ${run.runId} · ${run.baseUrl}`];
   const reused = specs.filter((spec) => spec.reused).length;
@@ -60,24 +84,38 @@ export function formatRun(run: TestRun, specs: PreparedSpec[] = []): string {
     lines.push('', key);
     for (const result of results) {
       const id = (result.criterionId ?? '').padEnd(4);
-      const time =
-        result.status === 'skip' ? 'skipped' : `${(result.durationMs / 1000).toFixed(1)}s`;
-      lines.push(`  ${MARK[result.status]} ${id} ${result.title} (${time})`);
+      lines.push(`  ${MARK[outcomeOf(result)]} ${id} ${result.title} ${verdictText(result)}`);
       if (result.status !== 'fail') continue;
       if (result.error) lines.push(...result.error.split('\n').map(indentDetail));
       for (const shot of result.screenshots) lines.push(indentDetail(`screenshot: ${shot}`));
-      if (result.trace)
+      if (result.trace) {
         lines.push(indentDetail(`trace: npx playwright show-trace ${result.trace}`));
+      }
     }
   }
 
   for (const error of run.errors) lines.push('', `Error: ${error}`);
+  if (run.stoppedBy) lines.push('', `Stopped early: ${run.stoppedBy}`);
 
-  const { total, passed, failed, skipped } = run.counts;
+  const { total, passed, realBugs, attention, vague } = run.counts;
   lines.push(
     '',
-    `${total} criteria · ${passed} passed · ${failed} failed · ${skipped} skipped`,
-    `Results: ${run.resultsFile}`,
+    `${total} criteria · ${passed} passed · ${realBugs} real bug${realBugs === 1 ? '' : 's'} · ` +
+      `${attention} need attention · ${vague} vague`,
   );
+  if (run.usage) lines.push(formatUsage(run.usage));
+  lines.push(`Results: ${run.resultsFile}`);
   return lines.join('\n');
+}
+
+export function formatUsage({ maxCalls, total, byStep }: UsageReport): string {
+  const steps = Object.entries(byStep)
+    .map(([step, totals]) => `${step} ${totals.calls}`)
+    .join(', ');
+  const tokens =
+    total.tokens >= 1000 ? `${(total.tokens / 1000).toFixed(1)}k` : String(total.tokens);
+  return (
+    `Usage: ${total.calls} of ${maxCalls} model calls${steps ? ` (${steps})` : ''} · ` +
+    `${tokens} tokens · ~$${total.costUsd.toFixed(2)} list price`
+  );
 }

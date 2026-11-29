@@ -34,6 +34,8 @@ export interface RunPlaywrightOptions {
   /** Repo root: where playwright.config.ts is. */
   root: string;
   runDir: ReturnType<typeof runPaths>;
+  /** Only run tests whose title contains this text (e.g. one criterion's tag). */
+  titleFilter?: string;
   /** Injected for tests. */
   run?: ProcessRunner;
   timeoutMs?: number;
@@ -52,7 +54,14 @@ export async function runPlaywright(options: RunPlaywrightOptions): Promise<unkn
   const files = options.files.map((file) => path.relative(root, file).split(path.sep).join('/'));
   const output = await (options.run ?? runProcess)(
     process.execPath,
-    [cli, 'test', ...files, '--reporter=json', `--output=${runDir.artifacts}`],
+    [
+      cli,
+      'test',
+      ...files,
+      '--reporter=json',
+      `--output=${runDir.artifacts}`,
+      ...(options.titleFilter ? [`--grep=${escapeRegExp(options.titleFilter)}`] : []),
+    ],
     {
       cwd: root,
       timeoutMs: options.timeoutMs ?? 15 * 60_000,
@@ -72,4 +81,8 @@ export async function runPlaywright(options: RunPlaywrightOptions): Promise<unkn
     );
   }
   return JSON.parse(await readFile(runDir.report, 'utf8'));
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

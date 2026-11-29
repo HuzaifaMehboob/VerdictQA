@@ -2,7 +2,13 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConfigError, findConfigFile, loadConfig, type LoadedConfig } from '@qa/shared';
-import { ClaudeError, claudeAsk, type Ask } from './claude';
+import {
+  askClaude,
+  ClaudeError,
+  type Ask,
+  type AskClaudeRequest,
+  type ClaudeAnswer,
+} from './claude';
 import { formatCriteria, formatRun, formatTicket } from './format';
 import { generateSpecs } from './generate';
 import { getTicket, JiraError, type Ticket } from './jira';
@@ -12,6 +18,8 @@ import { runTickets, type RunTicketsOptions } from './run';
 import { RunError } from './runner';
 import { assertSafeTarget, TargetError } from './target';
 import { loadTicketsFile, ticketsFileSource } from './tickets-file';
+import { TriageError } from './triage';
+import { UsageLimitError, UsageMeter } from './usage';
 import { assertNotBlockedByVercel, vercelBypassHeaders } from './vercel';
 
 const DEFAULT_BASE_URL = 'http://localhost:5173';
@@ -22,13 +30,16 @@ Commands:
   ticket <KEY>          Show a ticket's title and acceptance criteria
   parse <KEY>           Turn a ticket's criteria into JSON with the parse model (flags vague ones)
   generate <KEY...>     Write Playwright tests to tests/qa/<KEY>.spec.ts with the plan model
-  run <KEY...>          Run the tickets' tests and save runs/<runId>/ (reuses unchanged specs)
+  run <KEY...>          Read → parse → reuse or write tests → run → triage and repair failures →
+                        report. Saves runs/<runId>/. Exits 1 when a real bug is found.
 
-  generate and run also take --all to use every ticket in the --tickets file.
+  Keys can also be given as --ticket <KEY> (repeatable). generate and run take
+  --all to use every ticket in the --tickets file.
 
 Options:
   --tickets <file.md>   Read tickets from a Markdown file instead of Jira (e.g. docs/jira-tickets.md)
-  --base-url <url>      App under test (default: target.stagingUrl, then ${DEFAULT_BASE_URL})
+  --url <url>           App under test (default: target.stagingUrl, then ${DEFAULT_BASE_URL});
+                        --base-url is the same option
   --regenerate          run: write new tests even for unchanged tickets
   --out <dir>           Folder of generated specs (default: tests/qa next to qa.config.yaml)
   --json                Print machine-readable JSON instead of text
@@ -47,7 +58,8 @@ export interface CliIo {
   /** Injected for tests. */
   loadConfig?: (options: { path?: string; cwd: string; env: NodeJS.ProcessEnv }) => LoadedConfig;
   fetch?: typeof fetch;
-  ask?: Ask;
+  /** Replaces the Claude Code call; every call still goes through the usage meter. */
+  claude?: (request: AskClaudeRequest) => Promise<ClaudeAnswer>;
   runPlaywright?: RunTicketsOptions['runPlaywright'];
 }
 
@@ -55,6 +67,8 @@ const OPTIONS = {
   json: { type: 'boolean', default: false },
   config: { type: 'string' },
   tickets: { type: 'string' },
+  ticket: { type: 'string', multiple: true },
+  url: { type: 'string' },
   'base-url': { type: 'string' },
   out: { type: 'string' },
   all: { type: 'boolean', default: false },
@@ -72,6 +86,8 @@ interface Context {
   config: LoadedConfig;
   lookup: (key: string) => Promise<Ticket>;
   ask: Ask;
+  /** Counts every model call; stops at usage.maxPerRun. */
+  usage: UsageMeter;
   root: string;
   testsDir: string;
   baseUrl: string;
@@ -96,6 +112,8 @@ const KNOWN_ERRORS = [
   PlanError,
   RunError,
   TargetError,
+  TriageError,
+  UsageLimitError,
 ];
 
 /** Runs the CLI and returns the process exit code. */
@@ -109,7 +127,8 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
   }
 
   const { values, positionals } = parsed;
-  const [name, ...keys] = positionals;
+  const [name, ...positionalKeys] = positionals;
+  const keys = [...positionalKeys, ...(values.ticket ?? [])];
   if (values.help || !name || name === 'help') {
     io.stdout(USAGE);
     return name || values.help ? 0 : 2;
@@ -130,6 +149,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
   try {
     const config = (io.loadConfig ?? loadConfig)({ path: values.config, cwd: io.cwd, env: io.env });
     const root = path.resolve(io.cwd, path.dirname(config.source));
+    const usage = new UsageMeter(config.usage.maxPerRun);
     const context: Context = {
       io,
       values,
@@ -138,10 +158,11 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
       lookup: ticketsFile
         ? ticketsFileSource(ticketsFile)
         : (key) => getTicket(key, { config, fetch: io.fetch }),
-      ask: io.ask ?? claudeAsk({ log: io.stderr }),
+      ask: usage.wrap(io.claude ?? ((request) => askClaude(request, { log: io.stderr }))),
+      usage,
       root,
       testsDir: values.out ? path.resolve(io.cwd, values.out) : path.join(root, 'tests', 'qa'),
-      baseUrl: values['base-url'] ?? config.target.stagingUrl ?? DEFAULT_BASE_URL,
+      baseUrl: values.url ?? values['base-url'] ?? config.target.stagingUrl ?? DEFAULT_BASE_URL,
       headers: vercelBypassHeaders(io.env),
     };
     return await entry.command(context);
@@ -226,10 +247,12 @@ async function runCommand(context: Context): Promise<number> {
     fetch: io.fetch,
     headers: context.headers,
     runPlaywright: io.runPlaywright,
+    usage: context.usage,
     log: io.stderr,
   });
   io.stdout(values.json ? JSON.stringify(run, null, 2) : formatRun(run, specs));
-  return run.counts.failed > 0 || run.errors.length > 0 ? 1 : 0;
+  // A real bug fails the command (for CI); so does a run that could not test or finish.
+  return run.counts.realBugs > 0 || run.errors.length > 0 || run.stoppedBy ? 1 : 0;
 }
 
 /**
