@@ -5,6 +5,15 @@ export { JobStore, MAX_ATTEMPTS } from './jobs';
 export type { Job, JobStatus, NewJob } from './jobs';
 export { findRepo, findRepos, setRepoEnabled, upsertRepo } from './repos';
 export { RepoSettingsStore } from './repo-settings';
+export { ReviewStore } from './reviews';
+export type {
+  FindingInput,
+  FinishReviewInput,
+  NewReview,
+  Review,
+  ReviewStatus,
+  Severity,
+} from './reviews';
 export type { StoredRepoSettings } from './repo-settings';
 export { RunStore, summarizeResults } from './runs';
 export { SESSION_MAX_AGE_SECONDS, SessionStore } from './sessions';

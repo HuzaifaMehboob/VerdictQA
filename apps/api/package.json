@@ -25,6 +25,7 @@
     "@octokit/webhooks": "^14.2.0",
     "@qa/db": "*",
     "@qa/engine": "*",
+    "@qa/review": "*",
     "@qa/shared": "*",
     "arctic": "^3.7.0",
     "fastify": "^5.12.8",

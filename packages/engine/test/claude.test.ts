@@ -76,6 +76,23 @@ describe('askClaude', () => {
     );
   });
 
+  it('gives read-only tools and a working folder only when asked (the code reviewer)', async () => {
+    const run = fakeRunner(success('{}'));
+    await askClaude(
+      { model: 'm', prompt: 'p', tools: ['Read', 'Grep', 'Glob'], cwd: '/work/repo' },
+      { run },
+    );
+    const [, args, options] = run.mock.calls[0]!;
+    expect(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 4)).toEqual([
+      '--tools',
+      'Read,Grep,Glob',
+      '--allowedTools',
+      'Read,Grep,Glob',
+    ]);
+    expect(options.cwd).toBe('/work/repo');
+    expect(options.timeoutMs).toBe(10 * 60_000);
+  });
+
   it('passes a custom system prompt', async () => {
     const run = fakeRunner(success('ok'));
     await askClaude({ model: 'm', prompt: 'p', system: 'Only code.' }, { run });

@@ -1,13 +1,22 @@
-// The worker: takes queued jobs one at a time and runs them.
+// The worker: takes queued QA jobs and code reviews one at a time and runs them.
 //   npm run worker -w apps/api
 import path from 'node:path';
-import { CredentialStore, JobStore, openDb, RepoSettingsStore, RunStore, type Db } from '@qa/db';
+import {
+  CredentialStore,
+  JobStore,
+  openDb,
+  RepoSettingsStore,
+  ReviewStore,
+  RunStore,
+  type Db,
+} from '@qa/db';
 import { getTicket, loadDotEnv, ticketsFileSource, vercelBypassHeaders } from '@qa/engine';
 import { loadConfig, repoSettingsSchema, secretMasker } from '@qa/shared';
 import { parseWorkerEnv } from './env';
 import { createGitHub } from './github/github-app';
 import { repoRoot } from './root';
 import { workOnce, type WorkerDeps } from './worker/process-job';
+import { reviewOnce, type ReviewDeps } from './worker/process-review';
 
 const IDLE_MS = 2000;
 
@@ -19,7 +28,9 @@ const log = (line: string) => console.log(mask(`[worker] ${line}`));
 
 let db: Db;
 let store: JobStore;
+let reviewStore: ReviewStore;
 let deps: WorkerDeps;
+let reviewDeps: ReviewDeps;
 try {
   const config = loadConfig({ cwd: root });
   const env = parseWorkerEnv(process.env, root);
@@ -27,15 +38,19 @@ try {
   store = new JobStore(db);
   const settingsStore = new RepoSettingsStore(db);
   const credentials = env.encryptionKey ? new CredentialStore(db, env.encryptionKey) : undefined;
+  reviewStore = new ReviewStore(db);
+  const github = createGitHub(env.github);
+  const repoSettings = (repo: string) => {
+    const saved = settingsStore.get(repo);
+    const parsed = saved && repoSettingsSchema.safeParse(saved.settings);
+    if (saved && !parsed?.success) log(`ignoring invalid saved settings for ${repo}`);
+    return parsed?.success ? parsed.data : undefined;
+  };
+  reviewDeps = { github, reviews: reviewStore, config, repoSettings, root, mask, log };
   deps = {
-    github: createGitHub(env.github),
+    github,
     runs: new RunStore(db),
-    repoSettings: (repo) => {
-      const saved = settingsStore.get(repo);
-      const parsed = saved && repoSettingsSchema.safeParse(saved.settings);
-      if (saved && !parsed?.success) log(`ignoring invalid saved settings for ${repo}`);
-      return parsed?.success ? parsed.data : undefined;
-    },
+    repoSettings,
     config,
     root,
     artifactsDir: env.artifactsDir,
@@ -51,7 +66,7 @@ try {
   };
   log(
     [
-      `ready · jobs from ${env.dbPath}`,
+      `ready · jobs and reviews from ${env.dbPath}`,
       env.vercel
         ? `previews from Vercel project ${env.vercel.project}`
         : 'previews off (no VERCEL_TOKEN), using target.stagingUrl',
@@ -76,7 +91,8 @@ process.on('SIGINT', () => {
 });
 
 while (!stopping) {
-  const worked = await workOnce(store, deps);
+  // QA jobs first; a review runs when no job is waiting.
+  const worked = (await workOnce(store, deps)) || (await reviewOnce(reviewStore, reviewDeps));
   if (!worked) await new Promise((resolve) => setTimeout(resolve, IDLE_MS));
 }
 db.$client.close();

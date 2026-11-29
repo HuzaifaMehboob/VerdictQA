@@ -2,6 +2,37 @@
 
 What changed each week, and what was verified.
 
+## Week 13 · Code review MVP
+
+**Done when:** "the planted bug in PR #8 gets an inline comment on the right
+line" and (moved up from week 14) "a changed function's broken caller in
+another file is flagged". Both met, live in Docker, one model call each.
+
+- **Triggers:** the `verdictqa-review` label, or a PR comment `@verdictqa review`. Bots never trigger it. Reviews have their own queue (`reviews`, `findings` tables), and the worker runs one when no QA job is waiting. A repo that is switched off is skipped.
+- **`packages/review`** (pure, tested):
+  - unified diff parsing, with every line numbered by its new-side line, so the model cites real lines;
+  - a gate that drops lockfiles, build output, snapshots, minified, binary and deleted files before any call;
+  - chunking (about 60k characters per call);
+  - a Zod schema for the answer, with one retry on an invalid answer;
+  - placing findings: inline only on lines inside the diff (GitHub rejects a whole review otherwise), the rest in the summary;
+  - one review body.
+- **Context without an index:** the reviewer runs `claude -p` in a shallow checkout of the head commit with **Read, Grep and Glob only** (new `tools`/`cwd` options in the engine). The token goes in a per-fetch header, never into git config. The checkout is removed afterwards.
+- **Safety:** secrets masked in the diff; only schema fields are posted; model text cannot `@mention` anyone or forge the review marker.
+
+### Verified
+
+| Check                                                                                  | Result                                                                                                                                                              |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR #8 labelled `verdictqa-review` (planted delete bug)                                 | **P0 inline on `apps/demo/app.js:120`**, the `if` block where the filter line was removed, with the fix. 1 call, Sonnet, 7.6 s, ~$0.018                             |
+| PR #16 (test, do not merge): `UsageMeter` caps tokens, callers still pass a call count | **P0 naming `packages/engine/src/cli.ts:160` and `apps/api/src/worker/process-job.ts:101`**, found by searching the checkout, plus 2 real P1s. 1 call, 30 s, ~$0.07 |
+| Tests                                                                                  | 28 new (review package, store, events, worker, checkout, engine tools); 258 in total pass                                                                           |
+
+### Notes
+
+- The comment trigger needs the GitHub App subscribed to **Issue comment** events. That's a one-time setting, not switched on yet, so only the label trigger was tested live.
+- The first image build failed on a network reset during `npm ci`; a rebuild worked.
+- The review uses the `repair` model (Sonnet) until week 15 adds review settings.
+
 ## Week 11 · Package it (QA-26), part 1: Docker and MCP
 
 **Done when:** "going from a fresh machine to the first tested PR takes about

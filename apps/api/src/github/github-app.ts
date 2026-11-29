@@ -14,6 +14,29 @@ export interface GitHubPort {
    * Returns the written paths; none when the folder does not exist at that commit.
    */
   downloadDir(target: PrTarget, dir: string, dest: string): Promise<string[]>;
+  /** The PR's title, description and head commit (for a code review). */
+  getPullRequest(target: PullTarget): Promise<PullRequestInfo>;
+  /** The PR's unified diff, exactly as GitHub shows it. */
+  getPullDiff(target: PullTarget): Promise<string>;
+  /** A short-lived installation token, for cloning the repo at the PR's commit. */
+  installationToken(installationId: number): Promise<string>;
+  /** Posts one review (summary + inline comments) on the PR's head commit. Returns its URL. */
+  createReview(target: PrTarget, review: NewPullReview): Promise<string>;
+}
+
+/** A PR without a known commit yet: what a review request starts from. */
+export type PullTarget = Omit<PrTarget, 'sha'>;
+
+export interface PullRequestInfo {
+  title: string;
+  description: string;
+  headSha: string;
+}
+
+export interface NewPullReview {
+  body: string;
+  /** Each on a new-side line of the diff. */
+  comments: { path: string; line: number; body: string }[];
 }
 
 export interface PrTarget {
@@ -64,6 +87,53 @@ export function createGitHub({
             body,
           });
       return response.data.html_url;
+    },
+
+    async getPullRequest({ repo, pr, installationId }) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+        owner,
+        repo: name,
+        pull_number: pr,
+      });
+      return { title: data.title, description: data.body ?? '', headSha: data.head.sha };
+    },
+
+    async getPullDiff({ repo, pr, installationId }) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+        owner,
+        repo: name,
+        pull_number: pr,
+        mediaType: { format: 'diff' },
+      });
+      return data as unknown as string;
+    },
+
+    async installationToken(installationId) {
+      const octokit = await client(installationId);
+      const { token } = (await octokit.auth({ type: 'installation' })) as { token: string };
+      return token;
+    },
+
+    async createReview({ repo, pr, sha, installationId }, { body, comments }) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request(
+        'POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews',
+        {
+          owner,
+          repo: name,
+          pull_number: pr,
+          commit_id: sha,
+          body,
+          event: 'COMMENT',
+          comments: comments.map((comment) => ({ ...comment, side: 'RIGHT' as const })),
+        },
+      );
+      return data.html_url;
     },
 
     async downloadDir({ repo, sha, installationId }, dir, dest) {

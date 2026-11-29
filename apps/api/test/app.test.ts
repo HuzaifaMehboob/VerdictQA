@@ -8,7 +8,7 @@ import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
 import { RunQueue } from '../src/github/run-queue.service';
 import { testConfig } from './test-config';
-import { JobStore, openDb } from '@qa/db';
+import { JobStore, openDb, ReviewStore } from '@qa/db';
 
 const secret = 'test-webhook-secret';
 const RUN_ID = '20270118-100000-abcd';
@@ -94,6 +94,27 @@ describe('API', () => {
       installationId: 4242,
       status: 'queued',
       attempts: 0,
+    });
+  });
+
+  it('stores a code review for a signed "@verdictqa review" PR comment', async () => {
+    const comment = JSON.stringify({
+      action: 'created',
+      installation: { id: 4242 },
+      repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
+      issue: { number: 7, pull_request: { url: 'https://api.github.com/x' } },
+      comment: { body: '@verdictqa review', user: { type: 'User' } },
+    });
+    const response = await deliver('issue_comment', comment, await signer.sign(comment));
+    expect(response.json()).toEqual({
+      result: 'review',
+      detail: 'review 1 for HuzaifaMehboob/VerdictQA#7',
+    });
+    expect(app.get(ReviewStore).get(1)).toMatchObject({
+      repo: 'HuzaifaMehboob/VerdictQA',
+      pr: 7,
+      trigger: 'comment',
+      status: 'queued',
     });
   });
 

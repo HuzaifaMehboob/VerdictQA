@@ -35,7 +35,8 @@ flowchart LR
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `packages/engine`                             | The test engine and the `qa` CLI: Jira, parse, plan, run, triage, repair, usage metering               |
 | `packages/shared`                             | Config schema (Zod), config loader, settings schema shared with the dashboard, encryption, log masking |
-| `packages/db`                                 | Drizzle + SQLite: schema, migrations, stores for jobs, runs, sessions, credentials, settings           |
+| `packages/db`                                 | Drizzle + SQLite: schema, migrations, stores for jobs, runs, reviews, sessions, credentials, settings  |
+| `packages/review`                             | Code review: diff parsing, file gate, chunking, findings schema, prompt, review formatting             |
 | `apps/api`                                    | NestJS on Fastify: webhooks, dashboard API, artifacts; also the worker, smee forwarder and MCP server  |
 | `apps/web`                                    | Next.js dashboard: login, repos, runs, run detail, settings                                            |
 | `apps/demo`                                   | Small static app the agent tests, deployed on Vercel, with a planted-bug branch                        |
@@ -45,13 +46,13 @@ npm workspaces; TypeScript runs from source through tsx (only the dashboard is b
 
 ## Processes
 
-| Process | Entry                    | Job                                                                                  |
-| ------- | ------------------------ | ------------------------------------------------------------------------------------ |
-| api     | `apps/api/src/main.ts`   | Webhooks, dashboard API (session-guarded), screenshots. Applies migrations on start. |
-| worker  | `apps/api/src/worker.ts` | Runs jobs: preview, tests, triage, comments.                                         |
-| web     | `apps/web`               | Dashboard; proxies `/api/*` to the API so the cookie stays same-origin.              |
-| smee    | `apps/api/src/smee.ts`   | Forwards webhooks from smee.io when the API has no public URL.                       |
-| mcp     | `apps/api/src/mcp.ts`    | MCP server over stdio (`list_runs`, `get_run`, `rerun`), local only.                 |
+| Process | Entry                    | Job                                                                                   |
+| ------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| api     | `apps/api/src/main.ts`   | Webhooks, dashboard API (session-guarded), screenshots. Applies migrations on start.  |
+| worker  | `apps/api/src/worker.ts` | Runs QA jobs (preview, tests, triage, comments), then code reviews when no job waits. |
+| web     | `apps/web`               | Dashboard; proxies `/api/*` to the API so the cookie stays same-origin.               |
+| smee    | `apps/api/src/smee.ts`   | Forwards webhooks from smee.io when the API has no public URL.                        |
+| mcp     | `apps/api/src/mcp.ts`    | MCP server over stdio (`list_runs`, `get_run`, `rerun`), local only.                  |
 
 API and worker share the SQLite file; the jobs table is the queue.
 
@@ -65,11 +66,24 @@ API and worker share the SQLite file; the jobs table is the queue.
 | `results`       | One per criterion: status, verdict, reason, repaired, duration                           |
 | `artifacts`     | Screenshots and traces per result                                                        |
 | `repo_settings` | Dashboard settings per repo                                                              |
+| `reviews`       | Code review queue: PR, trigger, status, reviewed commit, summary, usage                  |
+| `findings`      | One per review finding: file, line, severity, title, body, inline or in the summary      |
 | `sessions`      | Dashboard sessions (token hash, encrypted GitHub token)                                  |
 | `credentials`   | Encrypted secrets such as the Jira token                                                 |
 
 Run folders (screenshots, `results.json`, the Playwright report) live in
 `data/artifacts/<runId>/`, which is the Docker volume.
+
+## Code review
+
+A PR labelled `verdictqa-review`, or commented `@verdictqa review`, queues a
+review (its own queue, next to QA jobs). The worker reads the PR's diff from
+GitHub, masks secrets, drops files not worth a model call (lockfiles, build
+output, snapshots, binaries, deleted files), checks out the head commit
+shallowly, and asks Claude, which can read that checkout with **Read, Grep and
+Glob only**, to report real defects as JSON. Findings on a line of the diff
+become inline comments; the rest go in the summary. Everything is posted as
+**one** GitHub review.
 
 ## Safety
 
