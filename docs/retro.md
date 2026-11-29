@@ -90,13 +90,13 @@ check before then how Vercel will report preview URLs.
 
 ## What shipped
 
-| Story | What                                                                    | Status                                     |
-| ----- | ----------------------------------------------------------------------- | ------------------------------------------ |
-| QA-11 | GitHub App, signed webhooks, `ready-for-qa` label and new-commit events | Done                                       |
-| QA-12 | Test URL: Vercel preview via Vercel's API, then staging, then skip      | Done (preview lookup not checked live yet) |
-| QA-13 | Jira key from the branch name or PR title                               | Done                                       |
-| QA-14 | SQLite jobs table and a worker with crash retries                       | Done                                       |
-| QA-15 | One PR comment per run, updated in place; skip comments                 | Done                                       |
+| Story | What                                                                    | Status |
+| ----- | ----------------------------------------------------------------------- | ------ |
+| QA-11 | GitHub App, signed webhooks, `ready-for-qa` label and new-commit events | Done   |
+| QA-12 | Test URL: Vercel preview via Vercel's API, then staging, then skip      | Done   |
+| QA-13 | Jira key from the branch name or PR title                               | Done   |
+| QA-14 | SQLite jobs table and a worker with crash retries                       | Done   |
+| QA-15 | One PR comment per run, updated in place; skip comments                 | Done   |
 
 ## Keep
 
@@ -117,6 +117,6 @@ changes `apps/demo`.
 
 ## Open items for sprint 4
 
-- [ ] Set `VERCEL_TOKEN` and check the preview lookup live on a PR that changes `apps/demo`
+- [x] Set `VERCEL_TOKEN` and check the preview lookup live (PR #8, planted-bug preview)
 - [ ] Record the demo: label PR → wait → comment appears
 - [ ] Plan sprint 4 (weeks 7–8)

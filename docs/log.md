@@ -14,15 +14,14 @@ doing anything else." Met on test PR #5.
 
 ### Verified
 
-| Check                                                                   | Result                                                                                                                                                                                         |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Re-label PR #5 `ready-for-qa` with the API, smee and worker running     | Job 1 was queued, the worker tested `https://verdictqa.vercel.app` (staging) with the 10 files of `tests/qa` at `2d78b0a`, and **verdictqa-dev[bot]** commented "✓ all 4 of 4 criteria passed" |
-| Re-label again                                                          | Job 2 **updated the same comment** (same id, new run id), no second comment                                                                                                                    |
-| No ticket, no test URL, crash retries, preview lookup, update vs create | Unit tests (job store, worker, URL resolution, comment)                                                                                                                                        |
+| Check                                                                           | Result                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Re-label PR #5 `ready-for-qa` with the API, smee and worker running             | Job 1 was queued, the worker tested `https://verdictqa.vercel.app` (staging) with the 10 files of `tests/qa` at `2d78b0a`, and **verdictqa-dev[bot]** commented "✓ all 4 of 4 criteria passed"                              |
+| Re-label again                                                                  | Job 2 **updated the same comment** (same id, new run id), no second comment                                                                                                                                                 |
+| **Vercel preview, live:** label PR #8 (the planted-bug branch, title "PD-2: …") | The worker found the preview of `2cd2a6d` through Vercel's API, tested it through the protection bypass, and commented **"✗ 1 real bug found"**: AC4, item still listed after confirming the delete. 1 model call (repair). |
+| No ticket, no test URL, crash retries, update vs create                         | Unit tests (job store, worker, URL resolution, comment)                                                                                                                                                                     |
 
-**Not yet checked live:** the Vercel preview lookup, because `VERCEL_TOKEN` isn't set
-yet. PR #5's commits are empty, so Vercel skipped building them anyway and staging
-was the right fallback.
+PR #5's commits are empty, so Vercel skipped (CANCELED) their builds, and the worker correctly fell back to staging there.
 
 ## Week 5 · Connect GitHub (QA-11, QA-13)
 
