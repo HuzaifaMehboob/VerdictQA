@@ -22,8 +22,15 @@ export { extractAcceptanceCriteria } from './criteria';
 export { formatCriteria, formatRun, formatTicket, formatUsage } from './format';
 export { generateSpec, generateSpecs, specPathFor } from './generate';
 export type { GenerateOptions, GeneratedSpec } from './generate';
-export { findIssueKey, getTicket, JiraError, normalizeIssueKey, toTicket } from './jira';
-export type { GetTicketOptions, JiraIssueResponse, Ticket } from './jira';
+export {
+  addJiraComment,
+  findIssueKey,
+  getTicket,
+  JiraError,
+  normalizeIssueKey,
+  toTicket,
+} from './jira';
+export type { GetTicketOptions, JiraComment, JiraIssueResponse, Ticket } from './jira';
 export { isSpecFresh, metaPathFor, readSpecMeta, ticketHash, writeSpecMeta } from './meta';
 export type { SpecMeta } from './meta';
 export { parseCriteria, ParseError, parsePrompt, validateCriteria } from './parse';

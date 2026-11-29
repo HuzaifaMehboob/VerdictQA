@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findIssueKey, getTicket, JiraError, normalizeIssueKey } from '../src/jira';
+import { addJiraComment, findIssueKey, getTicket, JiraError, normalizeIssueKey } from '../src/jira';
 import issue from './fixtures/issue-PD-1.json';
 
 const config = {
@@ -114,5 +114,39 @@ describe('findIssueKey', () => {
     expect(findIssueKey('feature/add-item', 'Add item')).toBeUndefined();
     expect(findIssueKey(undefined, '')).toBeUndefined();
     expect(findIssueKey('pd-12-lowercase')).toBeUndefined();
+  });
+});
+
+describe('addJiraComment', () => {
+  const body = {
+    type: 'doc',
+    version: 1,
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hi' }] }],
+  };
+
+  it('POSTs the ADF body to the issue comment endpoint with basic auth', async () => {
+    const fetch = mockFetch(201, { id: '10042' });
+    const comment = await addJiraComment('pd-2', body, { config, fetch });
+
+    expect(comment).toEqual({
+      id: '10042',
+      url: 'https://example.atlassian.net/browse/PD-2?focusedCommentId=10042',
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe('https://example.atlassian.net/rest/api/3/issue/PD-2/comment');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ body });
+    const headers = init?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers.Authorization).toMatch(/^Basic /);
+  });
+
+  it('explains a missing permission or ticket', async () => {
+    await expect(
+      addJiraComment('PD-2', body, { config, fetch: mockFetch(403, { errorMessages: [] }) }),
+    ).rejects.toThrow(/not allowed to comment on PD-2 \(403\)/);
+    await expect(
+      addJiraComment('PD-9', body, { config, fetch: mockFetch(404, { errorMessages: [] }) }),
+    ).rejects.toThrow(/PD-9 was not found/);
   });
 });

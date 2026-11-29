@@ -70,8 +70,47 @@ export function findIssueKey(...texts: (string | undefined)[]): string | undefin
 
 /** Fetches one Jira issue and returns its title and acceptance criteria. */
 export async function getTicket(key: string, options: GetTicketOptions): Promise<Ticket> {
-  const { jira, secrets } = options.config;
   const issueKey = normalizeIssueKey(key);
+  const response = await jiraRequest(
+    `/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=${encodeURIComponent(FIELDS.join(','))}`,
+    { key: issueKey, action: 'view' },
+    options,
+  );
+  return toTicket((await response.json()) as JiraIssueResponse, options.config.jira.baseUrl);
+}
+
+export interface JiraComment {
+  id: string;
+  /** Opens the ticket scrolled to the comment. */
+  url: string;
+}
+
+/** Adds a comment (in Atlassian Document Format) to a Jira issue (QA-16). */
+export async function addJiraComment(
+  key: string,
+  body: AdfNode,
+  options: GetTicketOptions,
+): Promise<JiraComment> {
+  const issueKey = normalizeIssueKey(key);
+  const response = await jiraRequest(
+    `/rest/api/3/issue/${encodeURIComponent(issueKey)}/comment`,
+    { key: issueKey, action: 'comment on', method: 'POST', body: { body } },
+    options,
+  );
+  const { id } = (await response.json()) as { id: string };
+  return {
+    id,
+    url: `${options.config.jira.baseUrl}/browse/${issueKey}?focusedCommentId=${id}`,
+  };
+}
+
+/** One authenticated call to the Jira REST API, with clear errors for the usual failures. */
+async function jiraRequest(
+  pathAndQuery: string,
+  request: { key: string; action: 'view' | 'comment on'; method?: 'GET' | 'POST'; body?: unknown },
+  options: GetTicketOptions,
+): Promise<Response> {
+  const { jira, secrets } = options.config;
   const token = secrets.jiraApiToken;
   if (!token) {
     throw new JiraError(
@@ -80,17 +119,16 @@ export async function getTicket(key: string, options: GetTicketOptions): Promise
     );
   }
 
-  const url = new URL(`${jira.baseUrl}/rest/api/3/issue/${encodeURIComponent(issueKey)}`);
-  url.searchParams.set('fields', FIELDS.join(','));
-
-  const doFetch = options.fetch ?? fetch;
   let response: Response;
   try {
-    response = await doFetch(url, {
+    response = await (options.fetch ?? fetch)(new URL(`${jira.baseUrl}${pathAndQuery}`), {
+      method: request.method ?? 'GET',
       headers: {
         Authorization: `Basic ${Buffer.from(`${jira.email}:${token}`).toString('base64')}`,
         Accept: 'application/json',
+        ...(request.body !== undefined && { 'Content-Type': 'application/json' }),
       },
+      ...(request.body !== undefined && { body: JSON.stringify(request.body) }),
       signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
     });
   } catch (error) {
@@ -99,10 +137,12 @@ export async function getTicket(key: string, options: GetTicketOptions): Promise
   }
 
   if (!response.ok) {
-    throw new JiraError(await describeFailure(response, issueKey, jira), response.status);
+    throw new JiraError(
+      await describeFailure(response, request.key, request.action, jira),
+      response.status,
+    );
   }
-
-  return toTicket((await response.json()) as JiraIssueResponse, jira.baseUrl);
+  return response;
 }
 
 /** Maps a raw Jira issue response to a {@link Ticket}. Exported for tests and fixtures. */
@@ -123,6 +163,7 @@ export function toTicket(issue: JiraIssueResponse, baseUrl: string): Ticket {
 async function describeFailure(
   response: Response,
   key: string,
+  action: 'view' | 'comment on',
   jira: { baseUrl: string; email: string },
 ): Promise<string> {
   const detail = await jiraErrorDetail(response);
@@ -130,7 +171,7 @@ async function describeFailure(
     case 401:
       return `Jira rejected the credentials for ${jira.email} (401). Check jira.email in qa.config.yaml and JIRA_API_TOKEN.`;
     case 403:
-      return `${jira.email} is not allowed to view ${key} (403).${detail}`;
+      return `${jira.email} is not allowed to ${action} ${key} (403).${detail}`;
     case 404:
       return `Ticket ${key} was not found at ${jira.baseUrl} (404), or you do not have permission to see it.${detail}`;
     case 429:
