@@ -54,6 +54,20 @@ export function normalizeIssueKey(key: string): string {
   return normalized;
 }
 
+const ISSUE_KEY_IN_TEXT = /\b[A-Z][A-Z0-9]+-\d+\b/;
+
+/**
+ * Finds a Jira key such as PD-12 in the first text that has one, e.g. a
+ * branch name ("feature/PD-12-add-item") and then a PR title ("PD-12: Add item").
+ */
+export function findIssueKey(...texts: (string | undefined)[]): string | undefined {
+  for (const text of texts) {
+    const match = text && ISSUE_KEY_IN_TEXT.exec(text);
+    if (match) return match[0];
+  }
+  return undefined;
+}
+
 /** Fetches one Jira issue and returns its title and acceptance criteria. */
 export async function getTicket(key: string, options: GetTicketOptions): Promise<Ticket> {
   const { jira, secrets } = options.config;
