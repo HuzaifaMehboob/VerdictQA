@@ -3,7 +3,7 @@ import fastifyCookie from '@fastify/cookie';
 import { Module, type DynamicModule, type LoggerService, type LogLevel } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import { JobStore, openDb, SessionStore, type Db } from '@qa/db';
+import { JobStore, openDb, ReviewStore, SessionStore, type Db } from '@qa/db';
 import { ArtifactsController } from './artifacts.controller';
 import { AuthController } from './auth/auth.controller';
 import { DASHBOARD, SessionGuard, SESSIONS } from './auth/auth';
@@ -38,6 +38,7 @@ export class AppModule {
         { provide: API_ENV, useValue: env },
         { provide: DB, useValue: db },
         { provide: JobStore, useValue: new JobStore(db) },
+        { provide: ReviewStore, useValue: new ReviewStore(db) },
         { provide: DASHBOARD, useValue: env.dashboard ?? null },
         { provide: SESSIONS, useValue: sessions },
         { provide: GitHubUserApi, useValue: githubUser },

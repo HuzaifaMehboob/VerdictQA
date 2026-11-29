@@ -11,6 +11,7 @@ import {
   type RawBodyRequest,
 } from '@nestjs/common';
 import { Webhooks } from '@octokit/webhooks';
+import { ReviewStore } from '@qa/db';
 import type { FastifyRequest } from 'fastify';
 import { API_ENV, type ApiEnv } from '../env';
 import { decideEvent, type EventDecision } from './events';
@@ -19,7 +20,8 @@ import { RunQueue } from './run-queue.service';
 /**
  * POST /webhooks/github: checks the signature GitHub puts in
  * X-Hub-Signature-256 against the raw body, rejects anything that fails,
- * and queues a test run for a PR labelled ready-for-qa.
+ * queues a test run for a PR labelled ready-for-qa, and a code review for a
+ * PR labelled verdictqa-review or commented "@verdictqa review".
  */
 @Controller('webhooks')
 export class GithubWebhooksController {
@@ -29,6 +31,7 @@ export class GithubWebhooksController {
   constructor(
     @Inject(API_ENV) env: ApiEnv,
     @Inject(RunQueue) private readonly queue: RunQueue,
+    @Inject(ReviewStore) private readonly reviews: ReviewStore,
   ) {
     this.webhooks = new Webhooks({ secret: env.webhookSecret });
   }
@@ -66,6 +69,12 @@ export class GithubWebhooksController {
           result: 'queue',
           detail: `job ${job.id}: ${ticket} for ${decision.run.repo}#${decision.run.pr}`,
         };
+      }
+      case 'review': {
+        const { repo, pr, trigger } = decision.review;
+        const review = this.reviews.add(decision.review);
+        this.logger.log(`review queued for ${repo}#${pr} · ${trigger} · review ${review.id}`);
+        return { result: 'review', detail: `review ${review.id} for ${repo}#${pr}` };
       }
       case 'ignore':
         this.logger.debug(`Ignored: ${decision.reason}`);

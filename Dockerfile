@@ -20,6 +20,7 @@ COPY apps/demo/package.json apps/demo/
 COPY apps/web/package.json apps/web/
 COPY packages/db/package.json packages/db/
 COPY packages/engine/package.json packages/engine/
+COPY packages/review/package.json packages/review/
 COPY packages/shared/package.json packages/shared/
 RUN npm ci --no-audit --no-fund
 

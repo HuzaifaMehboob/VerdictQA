@@ -1,0 +1,194 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { openDb, ReviewStore, setRepoEnabled, type Db } from '@qa/db';
+import type { AskClaudeRequest, ClaudeAnswer, ProcessRunner } from '@qa/engine';
+import type { LoadedConfig } from '@qa/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GitHubPort } from '../src/github/github-app';
+import { checkoutCommit } from '../src/worker/checkout';
+import { reviewOnce, type ReviewDeps } from '../src/worker/process-review';
+import { testConfig } from './test-config';
+
+const REPO = 'acme/shop';
+const SHA = 'abcdef1234567890';
+const DIFF = [
+  'diff --git a/src/cart.js b/src/cart.js',
+  '--- a/src/cart.js',
+  '+++ b/src/cart.js',
+  '@@ -10,2 +10,3 @@',
+  ' const sum = total(items);',
+  '+const tax = sum * 0.2;',
+  '+return sum + tax; // key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789',
+  'diff --git a/package-lock.json b/package-lock.json',
+  '--- a/package-lock.json',
+  '+++ b/package-lock.json',
+  '@@ -1 +1 @@',
+  '-{}',
+  '+{"v":2}',
+  '',
+].join('\n');
+
+const answer = (findings: unknown[]): ClaudeAnswer => ({
+  text: JSON.stringify({ summary: 'Adds tax to the total.', findings }),
+  model: 'claude-sonnet-5-5',
+  durationMs: 10,
+  costUsd: 0.02,
+  tokens: { input: 900, output: 100, cacheRead: 0, cacheCreation: 0 },
+});
+
+describe('reviewOnce', () => {
+  let db: Db;
+  let store: ReviewStore;
+  let root: string;
+  let github: Record<keyof GitHubPort, ReturnType<typeof vi.fn>>;
+  let claude: ReturnType<typeof vi.fn<(request: AskClaudeRequest) => Promise<ClaudeAnswer>>>;
+  let checkout: ReturnType<typeof vi.fn<NonNullable<ReviewDeps['checkout']>>>;
+  let deps: ReviewDeps;
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    store = new ReviewStore(db);
+    root = mkdtempSync(path.join(tmpdir(), 'qa-review-'));
+    github = {
+      upsertComment: vi.fn(),
+      downloadDir: vi.fn(),
+      getPullRequest: vi.fn(async () => ({ title: 'Add tax', description: '', headSha: SHA })),
+      getPullDiff: vi.fn(async () => DIFF),
+      installationToken: vi.fn(async () => 'ghs_token'),
+      createReview: vi.fn(async () => 'https://github.com/acme/shop/pull/8#pullrequestreview-1'),
+    };
+    claude = vi.fn(async () =>
+      answer([
+        {
+          path: 'src/cart.js',
+          line: 12,
+          severity: 'P0',
+          title: 'Tax added twice',
+          body: 'checkout.js:40 already adds tax. Ping @owner.',
+        },
+        { path: 'src/checkout.js', line: 40, severity: 'P1', title: 'Caller', body: 'Adds tax.' },
+      ]),
+    );
+    checkout = vi.fn(async () => {});
+    deps = {
+      github: github as unknown as GitHubPort,
+      reviews: store,
+      config: { ...testConfig, secrets: {}, source: 'qa.config.yaml' } as LoadedConfig,
+      root,
+      mask: (text) => text.replace(/sk-ant-[\w-]+/g, '[secret]'),
+      claude,
+      checkout,
+    };
+    store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'label' });
+    setRepoEnabled(db, REPO, 7, true);
+  });
+  afterEach(() => {
+    db.$client.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('posts one review: inline comments on diff lines, the rest in the summary', async () => {
+    expect(await reviewOnce(store, deps)).toBe(true);
+
+    expect(checkout).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: REPO, sha: SHA, token: 'ghs_token' }),
+    );
+    const request = claude.mock.calls[0]![0];
+    expect(request).toMatchObject({
+      model: testConfig.models.repair,
+      tools: ['Read', 'Grep', 'Glob'],
+    });
+    // Secrets are masked and lockfiles left out before the model sees the diff.
+    expect(request.prompt).toContain('[secret]');
+    expect(request.prompt).not.toContain('sk-ant-');
+    expect(request.prompt).not.toContain('package-lock.json');
+
+    const [target, review] = github.createReview.mock.calls[0]!;
+    expect(target).toMatchObject({ repo: REPO, pr: 8, sha: SHA });
+    expect(review.comments).toEqual([
+      {
+        path: 'src/cart.js',
+        line: 12,
+        body: '**P0 · Tax added twice**\n\ncheckout.js:40 already adds tax. Ping @​owner.',
+      },
+    ]);
+    expect(review.body).toContain('**P1 · Caller** (`src/checkout.js:40`)');
+    expect(review.body).toContain('- `package-lock.json`: lockfile');
+
+    expect(store.get(1)).toMatchObject({ status: 'done', headSha: SHA });
+    expect(store.findings(1).map((f) => [f.path, f.inline])).toEqual([
+      ['src/cart.js', true],
+      ['src/checkout.js', false],
+    ]);
+  });
+
+  it('skips a repo that is switched off, without a model call or a review', async () => {
+    setRepoEnabled(db, REPO, 7, false);
+    await reviewOnce(store, deps);
+    expect(claude).not.toHaveBeenCalled();
+    expect(github.createReview).not.toHaveBeenCalled();
+    expect(store.get(1)).toMatchObject({
+      status: 'done',
+      error: expect.stringMatching(/switched off/),
+    });
+  });
+
+  it('makes no checkout and no model call when only lockfiles changed', async () => {
+    github.getPullDiff.mockResolvedValue(
+      DIFF.slice(DIFF.indexOf('diff --git a/package-lock.json')),
+    );
+    await reviewOnce(store, deps);
+    expect(checkout).not.toHaveBeenCalled();
+    expect(claude).not.toHaveBeenCalled();
+    expect(github.createReview.mock.calls[0]![1].body).toContain('No problems found in 0 files.');
+  });
+
+  it('retries a crash, then says on the PR that it could not review', async () => {
+    claude.mockRejectedValue(new Error('Claude is down'));
+    for (let attempt = 1; attempt <= 3; attempt++) await reviewOnce(store, deps);
+    expect(store.get(1)).toMatchObject({ status: 'failed', error: 'Claude is down' });
+    expect(github.createReview).toHaveBeenCalledOnce();
+    expect(github.createReview.mock.calls[0]![1]).toMatchObject({
+      comments: [],
+      body: expect.stringContaining('Could not review this PR after 3 attempts: Claude is down'),
+    });
+  });
+
+  it('returns false when nothing is queued', async () => {
+    await reviewOnce(store, deps);
+    expect(await reviewOnce(store, deps)).toBe(false);
+  });
+});
+
+describe('checkoutCommit', () => {
+  it('fetches only the commit, with the token in a header, never in the URL', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
+    const run = vi.fn<ProcessRunner>(async () => ({ code: 0, stdout: '', stderr: '' }));
+    await checkoutCommit({ repo: REPO, sha: SHA, token: 'ghs_secret', dir, run });
+    const calls = run.mock.calls.map(([, args]) => args);
+    expect(calls[0]).toEqual(['init', '-q']);
+    const fetch = calls[1]!;
+    expect(fetch).toContain('https://github.com/acme/shop.git');
+    expect(fetch.slice(-4)).toEqual(['--depth', '1', 'https://github.com/acme/shop.git', SHA]);
+    expect(fetch.join(' ')).not.toContain('ghs_secret');
+    expect(fetch[1]).toBe(
+      `http.extraHeader=AUTHORIZATION: basic ${Buffer.from('x-access-token:ghs_secret').toString('base64')}`,
+    );
+    expect(calls[2]).toEqual(['checkout', '-q', 'FETCH_HEAD']);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('reports a failed fetch without the token', async () => {
+    const run = vi.fn<ProcessRunner>(async (_cmd, args) =>
+      args.includes('fetch')
+        ? { code: 128, stdout: '', stderr: 'fatal: repository not found' }
+        : { code: 0, stdout: '', stderr: '' },
+    );
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
+    await expect(checkoutCommit({ repo: REPO, sha: SHA, token: 't', dir, run })).rejects.toThrow(
+      'git fetch failed for acme/shop: fatal: repository not found',
+    );
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

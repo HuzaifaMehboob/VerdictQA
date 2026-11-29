@@ -6,9 +6,14 @@ import { z } from 'zod';
  * is easy to test. A PR is tested when it gets the `ready-for-qa` label, and
  * again on new commits while it still has that label (QA-11). The Jira key
  * comes from the branch name, then the PR title (QA-13).
+ *
+ * A code review (week 13) is queued by the `verdictqa-review` label or by a
+ * PR comment saying `@verdictqa review`.
  */
 
 export const READY_LABEL = 'ready-for-qa';
+export const REVIEW_LABEL = 'verdictqa-review';
+const REVIEW_COMMAND = /(^|\s)@verdictqa\s+review\b/i;
 
 export interface QueuedRun {
   /** Missing when neither the branch nor the title has a Jira key. */
@@ -25,7 +30,18 @@ export interface QueuedRun {
   trigger: 'labeled' | 'synchronize';
 }
 
-export type EventDecision = { kind: 'queue'; run: QueuedRun } | { kind: 'ignore'; reason: string };
+export interface QueuedReview {
+  /** owner/name */
+  repo: string;
+  pr: number;
+  installationId: number;
+  trigger: 'label' | 'comment';
+}
+
+export type EventDecision =
+  | { kind: 'queue'; run: QueuedRun }
+  | { kind: 'review'; review: QueuedReview }
+  | { kind: 'ignore'; reason: string };
 
 /** The parts of a pull_request event payload that we read. */
 const pullRequestEvent = z.object({
@@ -41,14 +57,59 @@ const pullRequestEvent = z.object({
   }),
 });
 
+/** The parts of an issue_comment event payload that we read. */
+const issueCommentEvent = z.object({
+  action: z.string(),
+  installation: z.object({ id: z.number() }),
+  repository: z.object({ full_name: z.string() }),
+  issue: z.object({ number: z.number(), pull_request: z.object({}).passthrough().optional() }),
+  comment: z.object({ body: z.string().nullable(), user: z.object({ type: z.string() }) }),
+});
+
+function decideComment(payload: unknown): EventDecision {
+  const parsed = issueCommentEvent.safeParse(payload);
+  if (!parsed.success) return { kind: 'ignore', reason: 'unexpected issue_comment payload' };
+  const { action, installation, repository, issue, comment } = parsed.data;
+  if (action !== 'created')
+    return { kind: 'ignore', reason: `issue_comment.${action} is not handled` };
+  if (!issue.pull_request) return { kind: 'ignore', reason: 'comment on an issue, not a PR' };
+  // Bots (including VerdictQA itself) never trigger a review.
+  if (comment.user.type === 'Bot') return { kind: 'ignore', reason: 'comment by a bot' };
+  if (!REVIEW_COMMAND.test(comment.body ?? '')) {
+    return { kind: 'ignore', reason: 'comment does not ask for a review' };
+  }
+  return {
+    kind: 'review',
+    review: {
+      repo: repository.full_name,
+      pr: issue.number,
+      installationId: installation.id,
+      trigger: 'comment',
+    },
+  };
+}
+
 export function decideEvent(event: string, payload: unknown): EventDecision {
   if (event === 'ping') return { kind: 'ignore', reason: 'ping' };
+  if (event === 'issue_comment') return decideComment(payload);
   if (event !== 'pull_request')
     return { kind: 'ignore', reason: `${event || 'unknown'} events are not handled` };
 
   const parsed = pullRequestEvent.safeParse(payload);
   if (!parsed.success) return { kind: 'ignore', reason: 'unexpected pull_request payload' };
   const { action, label, installation, repository, pull_request: pr } = parsed.data;
+
+  if (action === 'labeled' && label?.name === REVIEW_LABEL) {
+    return {
+      kind: 'review',
+      review: {
+        repo: repository.full_name,
+        pr: pr.number,
+        installationId: installation.id,
+        trigger: 'label',
+      },
+    };
+  }
 
   let trigger: QueuedRun['trigger'];
   if (action === 'labeled') {
