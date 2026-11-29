@@ -26,6 +26,15 @@ export interface WorkerDeps {
   config: LoadedConfig;
   /** Repo root: where playwright.config.ts and qa.config.yaml are. */
   root: string;
+  /** Run folders go here (data/artifacts/<runId>/), where GET /artifacts serves screenshots from. */
+  artifactsDir: string;
+  /** The API's base URL, for screenshot links in PR comments. */
+  publicUrl: string;
+  /**
+   * The Jira API token, read when a Jira comment is about to be posted: the
+   * encrypted stored credential if there is one, else JIRA_API_TOKEN.
+   */
+  jiraToken?: () => string | undefined;
   vercel?: WorkerEnv['vercel'];
   getTicket: (key: string) => Promise<Ticket>;
   /** Sent with every request to the app (the Vercel protection bypass). */
@@ -89,7 +98,7 @@ export async function processJob(
     baseUrl: target.url,
     testsDir,
     root: deps.root,
-    runsDir: path.join(deps.root, 'runs'),
+    runsDir: deps.artifactsDir,
     headers: deps.headers,
     fetch: deps.fetch,
     usage,
@@ -120,14 +129,32 @@ export async function processJob(
     url: target.url,
     source: target.source,
     run,
+    screenshotUrl: (shot) => artifactUrl(deps, run.runId, shot),
   });
   const commentUrl = await comment(body);
+  const jiraToken = deps.jiraToken ? deps.jiraToken() : deps.config.secrets.jiraApiToken;
   await postJiraSummary(
     job.ticket,
     { repo: job.repo, pr: job.pr, sha: job.sha, url: target.url, run },
-    { config: deps.config, fetch: deps.fetch, log },
+    {
+      config: { ...deps.config, secrets: { ...deps.config.secrets, jiraApiToken: jiraToken } },
+      fetch: deps.fetch,
+      log,
+    },
   );
   return { url: target.url, commentUrl };
+}
+
+/** The GET /artifacts/:runId/<file> URL of a screenshot stored in the run's folder. */
+export function artifactUrl(
+  { root, artifactsDir, publicUrl }: Pick<WorkerDeps, 'root' | 'artifactsDir' | 'publicUrl'>,
+  runId: string,
+  screenshot: string,
+): string | undefined {
+  const inRun = path.relative(path.join(artifactsDir, runId), path.resolve(root, screenshot));
+  if (inRun.startsWith('..') || path.isAbsolute(inRun)) return undefined;
+  const encoded = inRun.split(path.sep).map(encodeURIComponent).join('/');
+  return `${publicUrl}/artifacts/${runId}/${encoded}`;
 }
 
 /**

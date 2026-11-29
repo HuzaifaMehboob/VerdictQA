@@ -42,9 +42,18 @@ export interface RunCommentInput {
   url: string;
   source: 'preview' | 'staging';
   run: TestRun;
+  /** Turns a stored screenshot path into a link the reader can open (GET /artifacts/...). */
+  screenshotUrl?: (screenshot: string) => string | undefined;
 }
 
-export function runComment({ ticket, sha, url, source, run }: RunCommentInput): string {
+export function runComment({
+  ticket,
+  sha,
+  url,
+  source,
+  run,
+  screenshotUrl,
+}: RunCommentInput): string {
   const lines = [
     COMMENT_MARKER,
     `### VerdictQA · ${ticket} · ${headline(run)}`,
@@ -61,17 +70,14 @@ export function runComment({ ticket, sha, url, source, run }: RunCommentInput): 
 
   const shots = run.results
     .filter((r) => r.status === 'fail')
-    .flatMap((r) => r.screenshots.map((shot) => `- ${r.criterionId ?? r.title}: \`${shot}\``));
-  if (shots.length > 0) {
-    lines.push(
-      '',
-      '<details><summary>Failure screenshots (on the QA machine)</summary>',
-      '',
-      ...shots,
-      '',
-      '</details>',
+    .flatMap((r) =>
+      r.screenshots.map((shot) => {
+        const link = screenshotUrl?.(shot);
+        const name = shot.split('/').at(-1) ?? shot;
+        return `- ${r.criterionId ?? r.title}: ${link ? `[${name}](${link})` : `\`${shot}\``}`;
+      }),
     );
-  }
+  if (shots.length > 0) lines.push('', '**Failure screenshots**', '', ...shots);
   for (const error of run.errors) lines.push('', `> ⚠ ${cell(error)}`);
   if (run.stoppedBy) lines.push('', `> ⚠ Stopped early: ${cell(run.stoppedBy)}`);
   if (run.usage) lines.push('', `<sub>${formatUsage(run.usage)}</sub>`);

@@ -5,7 +5,9 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { API_ENV, type ApiEnv } from './env';
 import { GithubWebhooksController } from './github/webhooks.controller';
 import { RunQueue } from './github/run-queue.service';
+import { ArtifactsController } from './artifacts.controller';
 import { HealthController } from './health.controller';
+import { MaskingLogger } from './masking-logger';
 import { JobStore, openDb } from '@qa/db';
 
 @Module({})
@@ -13,7 +15,7 @@ export class AppModule {
   static register(env: ApiEnv, store: JobStore): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, GithubWebhooksController],
+      controllers: [HealthController, GithubWebhooksController, ArtifactsController],
       providers: [
         { provide: API_ENV, useValue: env },
         { provide: JobStore, useValue: store },
@@ -34,7 +36,7 @@ export async function createApp(
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register(env, options.store ?? new JobStore(openDb(env.dbPath))),
     new FastifyAdapter(),
-    { rawBody: true, logger: options.logger },
+    { rawBody: true, logger: options.logger ?? new MaskingLogger() },
   );
   await app.init();
   return app;

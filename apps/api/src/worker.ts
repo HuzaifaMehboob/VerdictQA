@@ -1,9 +1,9 @@
 // The worker: takes queued jobs one at a time and runs them.
 //   npm run worker -w apps/api
 import path from 'node:path';
-import { JobStore, openDb, RunStore, type Db } from '@qa/db';
+import { CredentialStore, JobStore, openDb, RunStore, type Db } from '@qa/db';
 import { getTicket, loadDotEnv, ticketsFileSource, vercelBypassHeaders } from '@qa/engine';
-import { loadConfig } from '@qa/shared';
+import { loadConfig, secretMasker } from '@qa/shared';
 import { parseWorkerEnv } from './env';
 import { createGitHub } from './github/github-app';
 import { repoRoot } from './root';
@@ -13,6 +13,9 @@ const IDLE_MS = 2000;
 
 loadDotEnv(process.cwd());
 const root = repoRoot();
+// Every worker log line is masked: tokens, keys and email addresses never reach the terminal.
+const mask = secretMasker(process.env);
+const log = (line: string) => console.log(mask(`[worker] ${line}`));
 
 let db: Db;
 let store: JobStore;
@@ -22,26 +25,36 @@ try {
   const env = parseWorkerEnv(process.env, root);
   db = openDb(env.dbPath);
   store = new JobStore(db);
+  const credentials = env.encryptionKey ? new CredentialStore(db, env.encryptionKey) : undefined;
   deps = {
     github: createGitHub(env.github),
     runs: new RunStore(db),
     config,
     root,
+    artifactsDir: env.artifactsDir,
+    publicUrl: env.publicUrl,
+    // Decrypted only when a Jira comment is about to be posted.
+    jiraToken: () => credentials?.get('JIRA_API_TOKEN') ?? config.secrets.jiraApiToken,
     vercel: env.vercel,
     getTicket: env.ticketsFile
       ? ticketsFileSource(path.resolve(root, env.ticketsFile))
       : (key) => getTicket(key, { config }),
     headers: vercelBypassHeaders(process.env),
-    log: (line) => console.log(`[worker] ${line}`),
+    log,
   };
-  console.log(
+  log(
     [
-      `[worker] ready · jobs from ${env.dbPath}`,
+      `ready · jobs from ${env.dbPath}`,
       env.vercel
         ? `previews from Vercel project ${env.vercel.project}`
         : 'previews off (no VERCEL_TOKEN), using target.stagingUrl',
       `tickets from ${env.ticketsFile ?? 'Jira'}`,
-      config.secrets.jiraApiToken ? 'Jira comments on' : 'Jira comments off (no JIRA_API_TOKEN)',
+      credentials?.list().some((c) => c.name === 'JIRA_API_TOKEN')
+        ? 'Jira token from encrypted storage'
+        : config.secrets.jiraApiToken
+          ? 'Jira token from JIRA_API_TOKEN'
+          : 'Jira comments off (no token)',
+      `screenshots served at ${env.publicUrl}/artifacts`,
     ].join(' · '),
   );
 } catch (error) {

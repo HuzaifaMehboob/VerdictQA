@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { secretMasker } from '@qa/shared';
 import { runProcess, type ProcessRunner } from './process';
 
 export class RunError extends Error {
@@ -85,7 +86,11 @@ export async function runPlaywright(options: RunPlaywrightOptions): Promise<unkn
       `Playwright exited with code ${output.code} and wrote no report.${detail ? `\n${detail}` : ''}`,
     );
   }
-  return JSON.parse(await readFile(runDir.report, 'utf8'));
+  // Playwright copies its whole config into the report, including extraHTTPHeaders
+  // (the Vercel bypass secret). Mask secrets before the report is kept or read.
+  const report = secretMasker(process.env)(await readFile(runDir.report, 'utf8'));
+  await writeFile(runDir.report, report, 'utf8');
+  return JSON.parse(report);
 }
 
 function escapeRegExp(text: string): string {

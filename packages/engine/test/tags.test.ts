@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertSafeTarget, TargetError } from '../src/target';
+import { assertSafeTarget, isProductionUrl, TargetError } from '../src/target';
 import { criterionTag, parseCriterionTag, tagTestTitle, taggedTitle } from '../src/tags';
 
 const ref = { ticketKey: 'PD-1', criterionId: 'AC2' };
@@ -36,7 +36,11 @@ describe('criterion tags', () => {
 });
 
 describe('assertSafeTarget', () => {
-  const target = { stagingUrl: 'https://staging.example.com', allowProduction: false };
+  const target = {
+    stagingUrl: 'https://staging.example.com',
+    productionUrls: ['https://verdictqa.vercel.app', 'https://shop.example.com/app'],
+    allowProduction: false,
+  };
 
   it.each([
     'http://localhost:5173',
@@ -55,7 +59,35 @@ describe('assertSafeTarget', () => {
     ).not.toThrow();
   });
 
+  it('refuses production URLs, even on *.vercel.app, and points to smoke mode', () => {
+    expect(() => assertSafeTarget('https://verdictqa.vercel.app/items', target)).toThrow(
+      /it is a production URL \(target\.productionUrls\).*qa run --smoke/,
+    );
+    expect(() => assertSafeTarget('https://shop.example.com/app/cart', target)).toThrow(
+      /production URL/,
+    );
+    expect(() =>
+      assertSafeTarget('https://verdictqa.vercel.app', { ...target, allowProduction: true }),
+    ).not.toThrow();
+  });
+
   it('rejects invalid URLs', () => {
     expect(() => assertSafeTarget('not a url', target)).toThrow(/not a valid URL/);
+  });
+});
+
+describe('isProductionUrl', () => {
+  const production = ['https://verdictqa.vercel.app', 'https://shop.example.com/app/'];
+  it.each([
+    ['https://verdictqa.vercel.app', true],
+    ['https://verdictqa.vercel.app/items?x=1', true],
+    ['https://shop.example.com/app', true],
+    ['https://shop.example.com/app/cart', true],
+    ['https://shop.example.com/application', false],
+    ['https://shop.example.com/', false],
+    ['https://verdictqa-git-feature-huzaifamehboobs-projects.vercel.app', false],
+    ['http://verdictqa.vercel.app', false],
+  ])('%s → %s', (url, expected) => {
+    expect(isProductionUrl(url, production)).toBe(expected);
   });
 });

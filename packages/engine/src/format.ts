@@ -2,6 +2,7 @@ import type { Ticket } from './jira';
 import type { Criterion } from './parse';
 import { outcomeOf, type CriterionResult, type Outcome } from './results';
 import type { PreparedSpec, TestRun } from './run';
+import type { SmokeRun } from './smoke';
 import type { UsageReport } from './usage';
 
 /** Terminal output for the CLI commands. */
@@ -118,4 +119,22 @@ export function formatUsage({ maxCalls, total, byStep }: UsageReport): string {
     `Usage: ${total.calls} of ${maxCalls} model calls${steps ? ` (${steps})` : ''} · ` +
     `${tokens} tokens · ~$${total.costUsd.toFixed(2)} list price`
   );
+}
+
+/** One line per page: ✓ loaded cleanly, ✗ with what went wrong. */
+export function formatSmoke(run: SmokeRun): string {
+  const lines = [`Smoke run ${run.runId} · ${run.baseUrl} (read-only: pages are only opened)`, ''];
+  for (const page of run.pages) {
+    const time = `${(page.durationMs / 1000).toFixed(1)}s`;
+    const status = page.status === undefined ? 'no response' : `HTTP ${page.status}`;
+    lines.push(`  ${page.ok ? '✓' : '✗'} ${page.path}  ${status} (${time})`);
+    for (const problem of page.problems) lines.push(indentDetail(problem));
+    if (!page.ok && page.screenshot) lines.push(indentDetail(`screenshot: ${page.screenshot}`));
+  }
+  lines.push(
+    '',
+    `${run.pages.length} page${run.pages.length === 1 ? '' : 's'} · ${run.passed} passed · ${run.failed} failed`,
+    `Results: ${run.resultsFile}`,
+  );
+  return lines.join('\n');
 }

@@ -19,7 +19,7 @@ export type {
   UsageStep,
 } from './claude';
 export { extractAcceptanceCriteria } from './criteria';
-export { formatCriteria, formatRun, formatTicket, formatUsage } from './format';
+export { formatCriteria, formatRun, formatSmoke, formatTicket, formatUsage } from './format';
 export { generateSpec, generateSpecs, specPathFor } from './generate';
 export type { GenerateOptions, GeneratedSpec } from './generate';
 export {
@@ -56,7 +56,9 @@ export { newRunId, runPaths, runPlaywright, RunError } from './runner';
 export { buildSpecFile, extractTestSource, replaceTestSource } from './spec';
 export { criterionTag, parseCriterionTag, tagTestTitle, taggedTitle } from './tags';
 export type { CriterionRef } from './tags';
-export { assertSafeTarget, TargetError } from './target';
+export { assertSafeTarget, isProductionUrl, TargetError } from './target';
+export { runSmoke } from './smoke';
+export type { RunSmokeOptions, SmokeBrowser, SmokePage, SmokePageResult, SmokeRun } from './smoke';
 export { loadTicketsFile, parseTicketsMarkdown, ticketsFileSource } from './tickets-file';
 export { triageFailure, TriageError, triagePrompt } from './triage';
 export type { TriageAnswer, TriageInput } from './triage';

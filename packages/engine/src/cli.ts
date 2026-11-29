@@ -9,13 +9,14 @@ import {
   type AskClaudeRequest,
   type ClaudeAnswer,
 } from './claude';
-import { formatCriteria, formatRun, formatTicket } from './format';
+import { formatCriteria, formatRun, formatSmoke, formatTicket } from './format';
 import { generateSpecs } from './generate';
 import { getTicket, JiraError, type Ticket } from './jira';
 import { parseCriteria, ParseError } from './parse';
 import { PlanError } from './plan';
 import { runTickets, type RunTicketsOptions } from './run';
 import { RunError } from './runner';
+import { runSmoke } from './smoke';
 import { assertSafeTarget, TargetError } from './target';
 import { loadTicketsFile, ticketsFileSource } from './tickets-file';
 import { TriageError } from './triage';
@@ -41,6 +42,8 @@ Options:
   --url <url>           App under test (default: target.stagingUrl, then ${DEFAULT_BASE_URL});
                         --base-url is the same option
   --regenerate          run: write new tests even for unchanged tickets
+  --smoke               run: only open the pages in smoke.pages and check they load without
+                        console errors; never clicks or types, so it may target production
   --out <dir>           Folder of generated specs (default: tests/qa next to qa.config.yaml)
   --json                Print machine-readable JSON instead of text
   --config <path>       Use this config file instead of the nearest qa.config.yaml
@@ -61,6 +64,7 @@ export interface CliIo {
   /** Replaces the Claude Code call; every call still goes through the usage meter. */
   claude?: (request: AskClaudeRequest) => Promise<ClaudeAnswer>;
   runPlaywright?: RunTicketsOptions['runPlaywright'];
+  runSmoke?: typeof runSmoke;
 }
 
 const OPTIONS = {
@@ -73,6 +77,7 @@ const OPTIONS = {
   out: { type: 'string' },
   all: { type: 'boolean', default: false },
   regenerate: { type: 'boolean', default: false },
+  smoke: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const;
 
@@ -140,7 +145,10 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
   }
 
   const ticketsFile = values.tickets ? path.resolve(io.cwd, values.tickets) : undefined;
-  const usageError = checkKeys(name, entry.multiple, keys, values.all, ticketsFile);
+  const smoke = name === 'run' && values.smoke;
+  const usageError = smoke
+    ? undefined
+    : checkKeys(name, entry.multiple, keys, values.all, ticketsFile);
   if (usageError) {
     io.stderr(usageError);
     return 2;
@@ -233,6 +241,7 @@ async function generateCommand(context: Context): Promise<number> {
 
 async function runCommand(context: Context): Promise<number> {
   const { io, values, config } = context;
+  if (values.smoke) return smokeCommand(context);
   assertSafeTarget(context.baseUrl, config.target);
   await assertNotBlockedByVercel(context.baseUrl, { headers: context.headers, fetch: io.fetch });
   const { specs, run } = await runTickets(context.keys, {
@@ -253,6 +262,27 @@ async function runCommand(context: Context): Promise<number> {
   io.stdout(values.json ? JSON.stringify(run, null, 2) : formatRun(run, specs));
   // A real bug fails the command (for CI); so does a run that could not test or finish.
   return run.counts.realBugs > 0 || run.errors.length > 0 || run.stoppedBy ? 1 : 0;
+}
+
+/** `qa run --smoke`: opens the configured pages only, so it is allowed on production URLs. */
+async function smokeCommand({
+  io,
+  values,
+  config,
+  baseUrl,
+  headers,
+  root,
+}: Context): Promise<number> {
+  await assertNotBlockedByVercel(baseUrl, { headers, fetch: io.fetch });
+  const run = await (io.runSmoke ?? runSmoke)({
+    baseUrl,
+    pages: config.smoke.pages,
+    root,
+    runsDir: path.join(root, 'runs'),
+    headers,
+  });
+  io.stdout(values.json ? JSON.stringify(run, null, 2) : formatSmoke(run));
+  return run.failed > 0 ? 1 : 0;
 }
 
 /**

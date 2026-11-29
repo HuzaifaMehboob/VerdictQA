@@ -11,8 +11,14 @@ usage:
   maxPerRun: 50 # stop a run after this many model calls
 
 target:
-  stagingUrl: https://your-demo-app.vercel.app # preview or staging only
+  stagingUrl: https://your-staging-app.example.com # preview or staging only
+  productionUrls: # full test runs are refused here; use smoke mode instead
+    - https://your-app.example.com
   allowProduction: false # leave false; the agent refuses to run against production
+
+smoke:
+  pages: # qa run --smoke opens these and checks they load; never clicks or types
+    - /
 
 jira:
   baseUrl: https://your-site.atlassian.net

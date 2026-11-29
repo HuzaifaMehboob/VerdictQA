@@ -135,6 +135,21 @@ page.
 Playwright traces record request headers, so traces in `runs/` (git-ignored)
 can contain the secret. Don't share them publicly.
 
+#### Production: refused, except smoke mode
+
+URLs in `target.productionUrls` never get the full test run, because generated
+tests create and delete data. The check comes before the localhost, staging and
+`*.vercel.app` allowances. Only `target.allowProduction: true` turns it off.
+
+```sh
+npm run qa -- run --smoke --url https://your-app.example.com
+```
+
+**Smoke mode** opens each page in `smoke.pages` (default `/`), checks it loads
+(HTTP status below 400) without console or page errors, and takes a screenshot.
+It never clicks, types or submits, so it's allowed on production. The exit code
+is 1 if a page fails.
+
 Plain Playwright works too: `npm run test:e2e` starts the local demo app on
 :5173 and runs `tests/qa`, and `BASE_URL=https://... npx playwright test` runs
 against another URL. In PowerShell, use `$env:BASE_URL="https://..."`.
@@ -178,6 +193,14 @@ npm run worker -w apps/api   # runs queued jobs
 3. Repository permissions: Pull requests _read and write_; Contents and Deployments _read-only_. Subscribe to **Pull request** and **Deployment status**.
 4. Create it, generate a private key (keep it outside the repo), and **install it on the repo only** (_Only select repositories_).
 5. Create the label: `gh label create ready-for-qa`.
+
+## Safety: screenshots, secrets and logs
+
+- **Screenshots:** the worker writes each run to `data/artifacts/<runId>/` (`QA_ARTIFACTS_DIR`), which becomes the Docker volume later. `GET /artifacts/:runId/<file>` serves **images only**, from that run's own folder; `../`, other runs, traces and JSON get a 404. PR comments link failure screenshots to `PUBLIC_URL` (default `http://localhost:3000`, so the links open where the API runs).
+- **Encrypted credentials:** with `ENCRYPTION_KEY` (32 random bytes, hex) set, credentials are stored AES-256-GCM-encrypted in the `credentials` table and decrypted only when used. Store the Jira token with `npm run credentials -w apps/api -- set JIRA_API_TOKEN` (it reads the value from `.env`, never from the command line), then remove it from `.env`. `list` shows names only. No API route returns a secret.
+- **Masked logs:** the CLI, the API (a masking Nest logger) and the worker mask the values of secret variables, token-shaped strings (Atlassian, GitHub, Anthropic, private keys, Bearer and Basic headers) and email addresses.
+- **Run reports:** Playwright copies its config, including the Vercel bypass header, into `playwright.json`. The runner masks that before the report is kept.
+- **Traces** (`trace.zip`, kept for failures) record request headers, including the bypass secret, and Playwright cannot redact them. They are never served and never committed (`data/` and `runs/` are git-ignored), but treat them as secret and don't share them.
 
 ## Database (`packages/db`)
 

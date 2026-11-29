@@ -120,3 +120,41 @@ changes `apps/demo`.
 - [x] Set `VERCEL_TOKEN` and check the preview lookup live (PR #8, planted-bug preview)
 - [ ] Record the demo: label PR → wait → comment appears
 - [ ] Plan sprint 4 (weeks 7–8)
+
+---
+
+# Sprint 4 retro (weeks 7–8: Jira and storage)
+
+## What shipped
+
+| Story | What                                                                | Status |
+| ----- | ------------------------------------------------------------------- | ------ |
+| QA-17 | Drizzle + SQLite: repos, jobs, runs, results, artifacts; runs saved | Done   |
+| QA-16 | Run summary posted on the Jira ticket                               | Done   |
+| QA-18 | Screenshots in `data/artifacts`, served by the API, linked from PRs | Done   |
+| QA-19 | `target.productionUrls` guard and read-only smoke mode              | Done   |
+| QA-20 | AES-256-GCM encrypted credentials, masked logs, leak scan           | Done   |
+
+## Keep
+
+**A real leak scan, not just a review.** Searching every secret value across the
+repo, its history, run folders and logs found that Playwright copies the bypass
+header into its JSON reports. Reading the code would not have shown that.
+
+## Change
+
+**Traces need a decision.** `trace.zip` files still record the bypass header,
+and Playwright cannot redact it. They're local and never served, but before the
+data folder becomes a Docker volume, decide whether to keep traces, delete them
+after triage, or turn them off for protected previews.
+
+## Velocity
+
+5 of 5 stories finished. **Points finished: \_\_ / \_\_** (fill in from the GitHub Project board).
+
+## Open items for sprint 5
+
+- [ ] Record the demo: production URL refused, smoke run passing, a screenshot opening from the PR comment
+- [ ] Decide on traces (see Change)
+- [ ] Remove `JIRA_API_TOKEN` from `.env`; it is stored encrypted now
+- [ ] Plan sprint 5

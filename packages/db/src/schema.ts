@@ -95,3 +95,16 @@ export const artifacts = sqliteTable('artifacts', {
   /** Relative to the repo root. */
   path: text('path').notNull(),
 });
+
+/**
+ * Credentials the agent needs, such as the Jira API token (QA-20). Values are
+ * encrypted with AES-256-GCM (ENCRYPTION_KEY) before they are saved; only
+ * CredentialStore decrypts them, when they are used.
+ */
+export const credentials = sqliteTable('credentials', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  /** `v1:<iv>:<tag>:<data>` from encryptSecret; never the plain value. */
+  encryptedValue: text('encrypted_value').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});

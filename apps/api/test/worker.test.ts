@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMMENT_MARKER, type GitHubPort } from '../src/github/github-app';
 import { JobStore, MAX_ATTEMPTS, openDb, RunStore, type Db } from '@qa/db';
 import { runComment } from '../src/worker/comment';
-import { workOnce, type WorkerDeps } from '../src/worker/process-job';
+import { artifactUrl, workOnce, type WorkerDeps } from '../src/worker/process-job';
 
 const root = path.resolve('/repo');
 
@@ -43,7 +43,7 @@ const testRun: TestRun = {
       title: 'Confirming removes the item',
       status: 'fail',
       durationMs: 6000,
-      screenshots: ['runs/r/artifacts/ac4/test-failed-1.png'],
+      screenshots: ['data/artifacts/20270105-100000-abcd/artifacts/ac4/test-failed-1.png'],
       triage: { verdict: 'real_bug', reason: 'The item | is still listed.' },
     },
   ],
@@ -73,8 +73,32 @@ describe('runComment', () => {
     expect(body).toContain(
       '| ✗ | AC4 Confirming removes the item | **real bug:** The item \\| is still listed. |',
     );
-    expect(body).toContain('- AC4: `runs/r/artifacts/ac4/test-failed-1.png`');
+    expect(body).toContain(
+      '- AC4: `data/artifacts/20270105-100000-abcd/artifacts/ac4/test-failed-1.png`',
+    );
     expect(body).toContain('Usage: 1 of 50 model calls (repair 1)');
+  });
+});
+
+describe('artifactUrl', () => {
+  const deps = {
+    root,
+    artifactsDir: path.join(root, 'data', 'artifacts'),
+    publicUrl: 'https://qa.example.com',
+  };
+
+  it('links a screenshot inside the run folder to GET /artifacts/:runId/...', () => {
+    expect(
+      artifactUrl(
+        deps,
+        '20270105-100000-abcd',
+        'data/artifacts/20270105-100000-abcd/artifacts/ac4/test-failed-1.png',
+      ),
+    ).toBe('https://qa.example.com/artifacts/20270105-100000-abcd/artifacts/ac4/test-failed-1.png');
+  });
+
+  it('gives no link for a file outside that run', () => {
+    expect(artifactUrl(deps, '20270105-100000-abcd', 'runs/other/shot.png')).toBeUndefined();
   });
 });
 
@@ -103,6 +127,8 @@ describe('workOnce', () => {
       runs,
       config,
       root,
+      artifactsDir: path.join(root, 'data', 'artifacts'),
+      publicUrl: 'http://localhost:3000',
       getTicket: vi.fn(),
       headers: {},
       runTickets: runTickets as unknown as WorkerDeps['runTickets'],
@@ -138,6 +164,7 @@ describe('workOnce', () => {
     const [keys, options] = runTickets.mock.calls[0]!;
     expect(keys).toEqual(['PD-2']);
     expect(options).toMatchObject({
+      runsDir: path.join(root, 'data', 'artifacts'),
       baseUrl: 'https://verdictqa.vercel.app',
       testsDir,
       root,
@@ -146,6 +173,9 @@ describe('workOnce', () => {
 
     const body = github.upsertComment.mock.calls[0]![1] as string;
     expect(body).toContain('✗ 1 real bug found');
+    expect(body).toContain(
+      '[test-failed-1.png](http://localhost:3000/artifacts/20270105-100000-abcd/artifacts/ac4/test-failed-1.png)',
+    );
     expect(store.get(1)).toMatchObject({ status: 'done', url: 'https://verdictqa.vercel.app' });
 
     // The run is saved with one result per criterion and the failure's screenshot.
@@ -164,7 +194,10 @@ describe('workOnce', () => {
       ['AC4', 'fail', 'real_bug'],
     ]);
     expect(saved.results[1]!.artifacts).toMatchObject([
-      { type: 'screenshot', path: 'runs/r/artifacts/ac4/test-failed-1.png' },
+      {
+        type: 'screenshot',
+        path: 'data/artifacts/20270105-100000-abcd/artifacts/ac4/test-failed-1.png',
+      },
     ]);
   });
 
@@ -178,7 +211,10 @@ describe('workOnce', () => {
 
   it('comments why when there is no test URL', async () => {
     addJob('PD-2');
-    await workOnce(store, { ...deps, config: { ...config, target: { allowProduction: false } } });
+    await workOnce(store, {
+      ...deps,
+      config: { ...config, target: { productionUrls: [], allowProduction: false } },
+    });
     expect(github.upsertComment.mock.calls[0]![1]).toContain('Could not test PD-2: no test URL');
     expect(runTickets).not.toHaveBeenCalled();
   });

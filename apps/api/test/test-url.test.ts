@@ -3,7 +3,11 @@ import { findPreviewUrl, resolveTestUrl } from '../src/worker/test-url';
 
 const vercel = { token: 'tok', project: 'verdictqa', team: 'my-team' };
 const sha = 'abc123def4567890';
-const target = { stagingUrl: 'https://verdictqa.vercel.app', allowProduction: false };
+const target = {
+  stagingUrl: 'https://verdictqa.vercel.app',
+  productionUrls: [],
+  allowProduction: false,
+};
 
 /** A Vercel API stand-in that returns these deployment lists, one per call. */
 const vercelReturning = (...pages: object[][]) => {
@@ -80,13 +84,29 @@ describe('resolveTestUrl', () => {
   });
 
   it('skips when there is no URL at all', async () => {
-    expect(await resolveTestUrl(sha, { target: { allowProduction: false } })).toEqual({
+    expect(
+      await resolveTestUrl(sha, { target: { productionUrls: [], allowProduction: false } }),
+    ).toEqual({
       skip: expect.stringMatching(/no test URL/),
     });
   });
 
+  it('skips a preview listed in target.productionUrls', async () => {
+    const fetch = vercelReturning([deployment('READY')]);
+    const result = await resolveTestUrl(
+      sha,
+      { vercel, target: { ...target, productionUrls: ['https://verdictqa-ready.vercel.app'] } },
+      { fetch, ...noWait },
+    );
+    expect(result).toEqual({ skip: expect.stringMatching(/it is a production URL/) });
+  });
+
   it('skips a production URL unless allowProduction is set', async () => {
-    const production = { stagingUrl: 'https://example.com', allowProduction: false };
+    const production = {
+      stagingUrl: 'https://example.com',
+      productionUrls: [],
+      allowProduction: false,
+    };
     // stagingUrl itself is always allowed, so check a preview that is not a safe target.
     const fetch = vercelReturning([{ ...deployment('READY'), url: 'shop.example.com' }]);
     const result = await resolveTestUrl(sha, { vercel, target: production }, { fetch, ...noWait });
