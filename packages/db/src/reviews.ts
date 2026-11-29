@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
@@ -19,7 +19,7 @@ export interface NewReview {
   repo: string;
   pr: number;
   installationId: number;
-  trigger: 'label' | 'comment' | 'push';
+  trigger: 'label' | 'comment' | 'push' | 'closed';
 }
 
 export interface Review extends NewReview {
@@ -42,8 +42,16 @@ export interface FindingInput {
   body: string;
   /** A replacement for the commented line, posted as a GitHub suggestion. */
   suggestion?: string;
+  /** The finding's type from a fixed list, for team feedback. */
+  kind?: string;
   /** Posted inline on its line, or listed in the summary. */
   inline: boolean;
+}
+
+/** A finding whose GitHub comment can carry reactions. */
+export interface FeedbackTarget {
+  id: number;
+  commentId: number;
 }
 
 /** A finding already posted on a PR, for not posting it again. */
@@ -81,7 +89,13 @@ export interface ReviewListItem {
   error: string | null;
   createdAt: string;
   finishedAt: string | null;
-  findings: (Omit<FindingInput, 'suggestion' | 'body'> & { id: number; body: string })[];
+  findings: (Omit<FindingInput, 'suggestion' | 'kind'> & {
+    id: number;
+    kind: string | null;
+    thumbsUp: number;
+    thumbsDown: number;
+    addressed: boolean | null;
+  })[];
 }
 
 const now = () => new Date().toISOString();
@@ -188,6 +202,7 @@ export class ReviewStore {
               reviewId: id,
               ...finding,
               suggestion: finding.suggestion ?? null,
+              kind: finding.kind ?? null,
             })),
           )
           .run();
@@ -264,7 +279,8 @@ export class ReviewStore {
       ? filter.repos.filter((name) => name.toLowerCase() === filter.repo!.toLowerCase())
       : filter.repos;
     if (repoNames.length === 0) return { reviews: [], total: 0, page, pageSize };
-    const where = inArray(repos.name, repoNames);
+    // 'closed' rows only record feedback; they are not reviews to show.
+    const where = and(inArray(repos.name, repoNames), ne(reviews.trigger, 'closed'));
 
     const total = this.db
       .select({ total: count() })
@@ -315,17 +331,111 @@ export class ReviewStore {
         finishedAt: review.finishedAt,
         findings: found
           .filter((finding) => finding.reviewId === review.id)
-          .map(({ id, path, line, severity, title, body, inline }) => ({
-            id,
-            path,
-            line,
-            severity,
-            title,
-            body,
-            inline,
-          })),
+          .map(
+            ({
+              id,
+              path,
+              line,
+              severity,
+              title,
+              body,
+              inline,
+              kind,
+              thumbsUp,
+              thumbsDown,
+              addressed,
+            }) => ({
+              id,
+              path,
+              line,
+              severity,
+              title,
+              body,
+              inline,
+              kind,
+              thumbsUp,
+              thumbsDown,
+              addressed,
+            }),
+          ),
       })),
     };
+  }
+
+  /** Links a review's inline findings to their GitHub comments (matched by file and line). */
+  setCommentIds(
+    reviewId: number,
+    comments: { path: string; line: number; commentId: number }[],
+  ): void {
+    for (const { path, line, commentId } of comments) {
+      this.db
+        .update(findings)
+        .set({ commentId })
+        .where(
+          and(
+            eq(findings.reviewId, reviewId),
+            eq(findings.path, path),
+            eq(findings.line, line),
+            eq(findings.inline, true),
+          ),
+        )
+        .run();
+    }
+  }
+
+  /** The repo's most recent findings that have a GitHub comment (optionally one PR's). */
+  feedbackTargets(repo: string, options: { pr?: number; limit?: number } = {}): FeedbackTarget[] {
+    return this.db
+      .select({ id: findings.id, commentId: findings.commentId })
+      .from(findings)
+      .innerJoin(reviews, eq(findings.reviewId, reviews.id))
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(
+        and(
+          eq(repos.name, repo),
+          isNotNull(findings.commentId),
+          options.pr === undefined ? undefined : eq(reviews.pr, options.pr),
+        ),
+      )
+      .orderBy(desc(findings.id))
+      .limit(options.limit ?? 30)
+      .all() as FeedbackTarget[];
+  }
+
+  setReactions(findingId: number, thumbsUp: number, thumbsDown: number): void {
+    this.db.update(findings).set({ thumbsUp, thumbsDown }).where(eq(findings.id, findingId)).run();
+  }
+
+  /**
+   * Finding kinds the team turned off for the repo: more 👎 than 👍 across all
+   * findings of that kind. "other" is never turned off: it is too broad.
+   */
+  suppressedKinds(repo: string): string[] {
+    return this.db
+      .select({ kind: findings.kind })
+      .from(findings)
+      .innerJoin(reviews, eq(findings.reviewId, reviews.id))
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(and(eq(repos.name, repo), isNotNull(findings.kind), ne(findings.kind, 'other')))
+      .groupBy(findings.kind)
+      .having(sql`sum(${findings.thumbsDown}) > sum(${findings.thumbsUp})`)
+      .all()
+      .map((row) => row.kind!);
+  }
+
+  /** The PR's findings with the commit each was found at, for deciding which were addressed. */
+  findingsAt(repo: string, pr: number): { id: number; path: string; headSha: string }[] {
+    return this.db
+      .select({ id: findings.id, path: findings.path, headSha: reviews.headSha })
+      .from(findings)
+      .innerJoin(reviews, eq(findings.reviewId, reviews.id))
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(and(eq(repos.name, repo), eq(reviews.pr, pr), isNotNull(reviews.headSha)))
+      .all() as { id: number; path: string; headSha: string }[];
+  }
+
+  setAddressed(findingId: number, addressed: boolean): void {
+    this.db.update(findings).set({ addressed }).where(eq(findings.id, findingId)).run();
   }
 
   /** Every finding already posted on the PR, by any earlier review. */

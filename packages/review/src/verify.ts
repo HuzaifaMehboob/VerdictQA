@@ -34,7 +34,12 @@ export function parseVerdicts(answer: string): z.infer<typeof verdictsSchema> {
   return parsed.data;
 }
 
-export function verifyPrompt(findings: Finding[], files: DiffFile[], rules?: string): string {
+export function verifyPrompt(
+  findings: Finding[],
+  files: DiffFile[],
+  rules?: string,
+  suppressedKinds: string[] = [],
+): string {
   const paths = new Set(findings.map((finding) => finding.path));
   const diff = files
     .filter((file) => paths.has(file.path))
@@ -53,7 +58,13 @@ The changed lines they point to (line numbers are in the new version; "-" lines 
 
 ${diff || '(the findings point outside the diff)'}
 
-${rulesSection(rules)}Reply with only this JSON object, one verdict per finding:
+${rulesSection(rules)}${
+    suppressedKinds.length > 0
+      ? `The team turned these kinds of finding off: ${suppressedKinds.join(', ')}. Reject any finding that is really about one of them, whatever kind it is labelled.
+
+`
+      : ''
+  }Reply with only this JSON object, one verdict per finding:
 {"verdicts": [{"index": <finding number>, "confirmed": true | false, "reason": "<one sentence>"}]}`;
 }
 
@@ -64,6 +75,8 @@ export interface VerifyOptions {
   files: DiffFile[];
   repoDir: string;
   rules?: string;
+  /** Kinds the team turned off: a finding that is really one of them is rejected. */
+  suppressedKinds?: string[];
 }
 
 export interface Verified {
@@ -79,6 +92,7 @@ export async function verifyFindings({
   files,
   repoDir,
   rules,
+  suppressedKinds = [],
 }: VerifyOptions): Promise<Verified> {
   if (findings.length === 0) return { confirmed: [], rejected: [] };
   const { verdicts } = await askValidated({
@@ -86,7 +100,7 @@ export async function verifyFindings({
     request: {
       model,
       system: VERIFY_SYSTEM,
-      prompt: verifyPrompt(findings, files, rules),
+      prompt: verifyPrompt(findings, files, rules, suppressedKinds),
       step: 'review',
       label: 'verify',
       tools: READ_ONLY_TOOLS,

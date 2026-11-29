@@ -46,7 +46,19 @@ try {
     if (saved && !parsed?.success) log(`ignoring invalid saved settings for ${repo}`);
     return parsed?.success ? parsed.data : undefined;
   };
-  reviewDeps = { github, reviews: reviewStore, config, repoSettings, root, mask, log };
+  const getTicketFn = env.ticketsFile
+    ? ticketsFileSource(path.resolve(root, env.ticketsFile))
+    : (key: string) => getTicket(key, { config });
+  reviewDeps = {
+    github,
+    reviews: reviewStore,
+    config,
+    repoSettings,
+    root,
+    mask,
+    getTicket: getTicketFn,
+    log,
+  };
   deps = {
     github,
     runs: new RunStore(db),
@@ -58,9 +70,7 @@ try {
     // Decrypted only when a Jira comment is about to be posted.
     jiraToken: () => credentials?.get('JIRA_API_TOKEN') ?? config.secrets.jiraApiToken,
     vercel: env.vercel,
-    getTicket: env.ticketsFile
-      ? ticketsFileSource(path.resolve(root, env.ticketsFile))
-      : (key) => getTicket(key, { config }),
+    getTicket: getTicketFn,
     headers: vercelBypassHeaders(process.env),
     log,
   };

@@ -22,7 +22,9 @@ COPY packages/db/package.json packages/db/
 COPY packages/engine/package.json packages/engine/
 COPY packages/review/package.json packages/review/
 COPY packages/shared/package.json packages/shared/
-RUN npm ci --no-audit --no-fund
+# Retries and a cache kept between builds: a flaky connection doesn't restart every download.
+RUN --mount=type=cache,target=/root/.npm \
+  npm ci --no-audit --no-fund --fetch-retries=5 --fetch-retry-mintimeout=20000
 
 COPY . .
 # Next.js fixes its /api/* proxy at build time; in compose the API is "api".

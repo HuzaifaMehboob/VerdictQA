@@ -1,4 +1,4 @@
-import type { Finding } from './findings';
+import type { CriterionCoverage, Finding } from './findings';
 import type { SkippedFile } from './gate';
 
 /** Marks VerdictQA's review body, so later weeks can find and update their own review. */
@@ -43,6 +43,8 @@ export interface ReviewBodyInput {
   rejected?: number;
   /** Findings an earlier review of this PR already posted. */
   repeated?: number;
+  /** Findings dropped because the team turned their kind off. */
+  suppressed?: number;
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -58,6 +60,7 @@ export function reviewBody({
   unchangedFiles = 0,
   rejected = 0,
   repeated = 0,
+  suppressed = 0,
 }: ReviewBodyInput): string {
   const all = [...inline, ...general];
   const counts = (['P0', 'P1', 'P2'] as const)
@@ -79,6 +82,7 @@ export function reviewBody({
   const notes = [
     rejected > 0 && `${plural(rejected, 'finding')} dropped by the verifier`,
     repeated > 0 && `${repeated} already reported`,
+    suppressed > 0 && `${suppressed} turned off by team feedback`,
     unchangedFiles > 0 && `${plural(unchangedFiles, 'file')} unchanged since the last review`,
   ].filter(Boolean);
   if (notes.length > 0) lines.push('', `<sub>${notes.join(' · ')}</sub>`);
@@ -103,5 +107,55 @@ export function reviewBody({
     );
   }
   lines.push('', `<sub>Commit ${sha.slice(0, 7)} · ask again with \`@verdictqa review\`</sub>`);
+  return lines.join('\n');
+}
+
+export interface ReviewSectionInput {
+  inline: Finding[];
+  general: Finding[];
+  confidence?: number;
+  criteria?: CriterionCoverage[];
+  reviewUrl: string;
+  sha: string;
+}
+
+/**
+ * The code review part of VerdictQA's one PR comment (week 16): counts,
+ * confidence, which acceptance criteria the diff touches, and a link to the
+ * review with the inline comments. The QA part sits above it.
+ */
+export function reviewSection({
+  inline,
+  general,
+  confidence,
+  criteria,
+  reviewUrl,
+  sha,
+}: ReviewSectionInput): string {
+  const all = [...inline, ...general];
+  const counts = (['P0', 'P1', 'P2'] as const)
+    .map((severity) => [severity, all.filter((f) => f.severity === severity).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([severity, count]) => `${count} ${severity}`)
+    .join(' · ');
+  const tally =
+    all.length === 0 ? 'No new problems found' : `${plural(all.length, 'finding')} · ${counts}`;
+  const lines = [
+    '### Code review',
+    '',
+    `${tally}${confidence === undefined ? '' : ` · merge confidence **${confidence}/5**`} · [see the review](${reviewUrl})`,
+  ];
+  if (criteria && criteria.length > 0) {
+    lines.push(
+      '',
+      '**Acceptance criteria in this diff**',
+      '',
+      ...criteria.map(
+        (item) =>
+          `- ${item.touched ? '✓' : '✗'} ${neutralize(item.id)}${item.note ? `: ${neutralize(item.note)}` : ''}`,
+      ),
+    );
+  }
+  lines.push('', `<sub>Reviewed commit ${sha.slice(0, 7)}</sub>`);
   return lines.join('\n');
 }

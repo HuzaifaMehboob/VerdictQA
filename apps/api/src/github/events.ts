@@ -9,7 +9,8 @@ import { z } from 'zod';
  *
  * A code review (weeks 13-14) is decided separately, by decideReview: the
  * `verdictqa-review` label, a PR comment saying `@verdictqa review`, or new
- * commits on a PR that has the label. One push can queue both.
+ * commits on a PR that has the label. One push can queue both. A closed PR
+ * queues a feedback-only job (week 16).
  */
 
 export const READY_LABEL = 'ready-for-qa';
@@ -36,7 +37,8 @@ export interface QueuedReview {
   repo: string;
   pr: number;
   installationId: number;
-  trigger: 'label' | 'comment' | 'push';
+  /** 'closed' records team feedback (reactions, addressed findings); it posts nothing. */
+  trigger: 'label' | 'comment' | 'push' | 'closed';
 }
 
 export type EventDecision = { kind: 'queue'; run: QueuedRun } | { kind: 'ignore'; reason: string };
@@ -102,6 +104,8 @@ export function decideReview(event: string, payload: unknown): ReviewDecision {
   if (action === 'labeled' && label?.name === REVIEW_LABEL) trigger = 'label';
   else if (action === 'synchronize' && pr.labels.some((l) => l.name === REVIEW_LABEL)) {
     trigger = 'push';
+  } else if (action === 'closed') {
+    trigger = 'closed';
   } else {
     return { kind: 'ignore', reason: 'not a review trigger' };
   }

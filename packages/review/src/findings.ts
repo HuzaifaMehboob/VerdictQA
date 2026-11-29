@@ -11,6 +11,31 @@ import type { DiffFile } from './diff';
 export const SEVERITIES = ['P0', 'P1', 'P2'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
+/**
+ * Finding types, from a fixed list so team feedback can match them across
+ * reviews: a kind the team keeps 👎-ing is turned off for the repo.
+ */
+export const KINDS = [
+  'logic-error',
+  'off-by-one',
+  'null-dereference',
+  'missing-await',
+  'error-handling',
+  'race-condition',
+  'security-injection',
+  'xss',
+  'auth',
+  'secrets',
+  'data-loss',
+  'resource-leak',
+  'performance',
+  'api-contract',
+  'type-mismatch',
+  'convention',
+  'other',
+] as const;
+export type Kind = (typeof KINDS)[number];
+
 const findingSchema = z.object({
   path: z.string().min(1),
   line: z.number().int().positive(),
@@ -19,6 +44,14 @@ const findingSchema = z.object({
   body: z.string().trim().min(1).max(2000),
   /** The whole commented line, fixed: posted as a one-click GitHub suggestion. */
   suggestion: z.string().max(2000).optional(),
+  /** Anything outside the list (or missing) counts as "other". */
+  kind: z.enum(KINDS).catch('other'),
+});
+
+const criterionCoverageSchema = z.object({
+  id: z.string().min(1),
+  touched: z.boolean(),
+  note: z.string().trim().max(300).default(''),
 });
 
 export const reviewAnswerSchema = z.object({
@@ -26,9 +59,12 @@ export const reviewAnswerSchema = z.object({
   /** 0 = do not merge, 5 = safe to merge. */
   confidence: z.number().int().min(0).max(5),
   findings: z.array(findingSchema).max(50),
+  /** Whether the diff touches each Jira acceptance criterion; only asked when the PR has a ticket. */
+  criteria: z.array(criterionCoverageSchema).optional(),
 });
 
 export type Finding = z.infer<typeof findingSchema>;
+export type CriterionCoverage = z.infer<typeof criterionCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
 export class ReviewAnswerError extends Error {

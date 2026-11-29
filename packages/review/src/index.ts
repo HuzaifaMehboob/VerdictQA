@@ -3,6 +3,7 @@ export type { DiffFile, FileStatus } from './diff';
 export {
   DEFAULT_MAX_INLINE,
   dropPosted,
+  KINDS,
   parseReviewAnswer,
   placeFindings,
   ReviewAnswerError,
@@ -10,19 +11,22 @@ export {
   SEVERITIES,
 } from './findings';
 export type {
+  CriterionCoverage,
   Finding,
+  Kind,
   PlacedFindings,
   PostedFinding,
   ReviewAnswer,
   Severity,
   Strictness,
 } from './findings';
-export { inlineCommentBody, neutralize, REVIEW_MARKER, reviewBody } from './format';
-export type { ReviewBodyInput } from './format';
+export { inlineCommentBody, neutralize, REVIEW_MARKER, reviewBody, reviewSection } from './format';
+export type { ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, gateFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
 export { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, RULES_LIMIT, rulesSection } from './prompt';
+export type { CriterionRef } from './prompt';
 export { DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
 export type { ReviewDiffOptions, ReviewResult } from './review';
 export {

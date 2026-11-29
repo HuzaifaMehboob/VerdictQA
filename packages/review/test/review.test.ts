@@ -6,6 +6,7 @@ import {
   dropPosted,
   gateFiles,
   inlineCommentBody,
+  KINDS,
   matchesAny,
   neutralize,
   parseDiff,
@@ -15,6 +16,7 @@ import {
   reviewBody,
   reviewDiff,
   reviewSalt,
+  reviewSection,
   ReviewAnswerError,
   type Finding,
 } from '../src';
@@ -76,6 +78,7 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
   severity: 'P1',
   title: 'Tax added twice',
   body: 'checkout.js adds tax again.',
+  kind: 'logic-error',
   ...over,
 });
 
@@ -534,5 +537,162 @@ describe('review settings (week 15)', () => {
     expect(newRules.files).toHaveLength(3);
     expect(reviewSalt(undefined, 'medium')).toBe('');
     expect(reviewSalt(undefined, 'low')).toBe('low');
+  });
+});
+
+describe('team feedback and criteria (week 16)', () => {
+  const reply = (findings: Finding[], criteria?: unknown[]) =>
+    JSON.stringify({
+      summary: 'Adds tax.',
+      confidence: 3,
+      findings,
+      ...(criteria && { criteria }),
+    });
+
+  it('reads the kind, and counts an unknown or missing kind as "other"', () => {
+    const base = { path: 'a.js', line: 1, severity: 'P1', title: 't', body: 'b' };
+    const parsed = parseReviewAnswer(
+      JSON.stringify({
+        summary: 's',
+        confidence: 3,
+        findings: [{ ...base, kind: 'missing-await' }, { ...base, kind: 'made-up' }, base],
+      }),
+    );
+    expect(parsed.findings.map((f) => f.kind)).toEqual(['missing-await', 'other', 'other']);
+    expect(KINDS).toContain('security-injection');
+  });
+
+  it('drops kinds the team turned off and tells the model about them', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) =>
+      reply([
+        finding({ kind: 'missing-await', line: 12 }),
+        finding({ kind: 'off-by-one', line: 13 }),
+      ]),
+    );
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      suppressedKinds: ['missing-await'],
+    });
+    expect(ask.mock.calls[0]![0].prompt).toContain(
+      'never report them, and do not report the same problem under another kind: missing-await.',
+    );
+    expect(result.inline.map((f) => f.kind)).toEqual(['off-by-one']);
+    expect(result.suppressed).toBe(1);
+  });
+
+  it('asks the verifier to reject a turned-off problem under another label', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(reply([finding({ kind: 'error-handling', title: 'Result ignored' })]))
+      .mockResolvedValueOnce(
+        JSON.stringify({ verdicts: [{ index: 0, confirmed: false, reason: 'missing await' }] }),
+      );
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      suppressedKinds: ['missing-await'],
+    });
+    expect(ask.mock.calls[1]![0].prompt).toContain(
+      'Reject any finding that is really about one of them, whatever kind it is labelled.',
+    );
+    expect(result.inline).toEqual([]);
+    expect(result.rejected).toBe(1);
+  });
+
+  it('asks which acceptance criteria the diff touches, merging the parts', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(
+        reply(
+          [],
+          [
+            { id: 'AC1', touched: false, note: 'nothing here' },
+            { id: 'AC2', touched: true, note: 'adds tax' },
+          ],
+        ),
+      )
+      .mockResolvedValueOnce(reply([], [{ id: 'AC1', touched: true, note: 'renames' }]));
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      maxChunkChars: Math.max(...files.map((f) => f.numbered.length)) + 1,
+      criteria: {
+        ticket: 'PD-2',
+        items: [
+          { id: 'AC1', text: 'Delete asks for confirmation' },
+          { id: 'AC2', text: 'Tax is added' },
+          { id: 'AC3', text: 'Totals are rounded' },
+        ],
+      },
+    });
+    expect(ask.mock.calls[0]![0].prompt).toContain('Jira ticket PD-2, acceptance criteria:');
+    expect(ask.mock.calls[0]![0].prompt).toContain('- AC3: Totals are rounded');
+    expect(result.criteria).toEqual([
+      { id: 'AC1', touched: true, note: 'renames' },
+      { id: 'AC2', touched: true, note: 'adds tax' },
+      { id: 'AC3', touched: false, note: 'not reviewed' },
+    ]);
+  });
+
+  it('says nothing about criteria when no file needed a new review', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => reply([]));
+    const first = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      previous: { fileHashes: first.fileHashes },
+      criteria: { ticket: 'PD-2', items: [{ id: 'AC1', text: 'x' }] },
+    });
+    expect(again.criteria).toBeUndefined();
+  });
+
+  it('asks nothing about criteria when the PR has no ticket', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => reply([]));
+    const result = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
+    expect(ask.mock.calls[0]![0].prompt).not.toContain('"criteria"');
+    expect(result.criteria).toBeUndefined();
+  });
+
+  it('writes the code review section of the combined PR comment', () => {
+    const section = reviewSection({
+      inline: [finding({ severity: 'P0' })],
+      general: [finding()],
+      confidence: 1,
+      criteria: [
+        { id: 'AC1', touched: true, note: 'adds the dialog' },
+        { id: 'AC2', touched: false, note: '' },
+      ],
+      reviewUrl: 'https://github.com/o/r/pull/8#pullrequestreview-1',
+      sha: 'abcdef123',
+    });
+    expect(section).toBe(
+      [
+        '### Code review',
+        '',
+        '2 findings · 1 P0 · 1 P1 · merge confidence **1/5** · [see the review](https://github.com/o/r/pull/8#pullrequestreview-1)',
+        '',
+        '**Acceptance criteria in this diff**',
+        '',
+        '- ✓ AC1: adds the dialog',
+        '- ✗ AC2',
+        '',
+        '<sub>Reviewed commit abcdef1</sub>',
+      ].join('\n'),
+    );
   });
 });

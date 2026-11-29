@@ -2,6 +2,37 @@
 
 What changed each week, and what was verified.
 
+## Week 16 · Review learning and one combined comment
+
+**Done when:** "one PR comment shows both, and a 👎'd finding type stops
+appearing in that repo". Both met, live.
+
+- **One PR comment:** the sticky comment now has two sections, QA results and a code review summary (counts, merge confidence, a link to the review, and which Jira acceptance criteria the diff touches). Each flow replaces only its own section (`mergeComment`), and a comment from before week 16 counts as the QA part.
+- **Finding kinds:** every finding carries a kind from a fixed list (`missing-await`, `security-injection`, …). An unknown kind counts as `other`, which is never turned off.
+- **Learning from reactions:** GitHub has no reaction webhook, so 👍/👎 are read before each review of the repo (its 30 latest comments) and for the whole PR when it closes. A kind with more 👎 than 👍 is turned off for the repo: dropped, named in the prompt, and the verifier rejects the same problem under another label.
+- **Addressed at close:** a closed PR queues a feedback-only job. A finding counts as addressed when a later commit changed its file. No model call.
+- **Criteria coverage:** with a Jira ticket (key from the branch or title), the review says which criteria the diff touches. This only shows when the diff was actually reviewed.
+- **Check Run:** an advisory "VerdictQA review" check (success, or neutral with P0/P1). It is skipped until the App has the Checks permission.
+- **MCP `list_findings`;** the Reviews page shows kind, 👍/👎 and addressed.
+- **Safety:** steps after the review is posted (comment links, combined comment, check) can't fail the job, so a retry never posts the review twice.
+
+### Verified
+
+| Check                                                                      | Result                                                                                                                                      |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR #8: `@verdictqa review` (0 calls, unchanged), then a QA re-run (1 call) | **One comment with both parts**: the QA table on top, the code review section below. The QA re-run kept the review part                     |
+| PR #21 (test, do not merge): first review                                  | 2 findings with kinds `missing-await` and `null-dereference`                                                                                |
+| 👎 on the `missing-await` comment, then a push with a new missing `await`  | **First try: it came back labelled `error-handling`.** Fixed: the reviewer is told not to relabel, and the verifier rejects relabelled ones |
+| After the fix: a push with only a missing `await` in a new file            | **Not reported under any kind.** The summary says "The team turned that kind off for this repo". 1 call                                     |
+| Tests                                                                      | 306 pass                                                                                                                                    |
+
+### Found along the way
+
+- GitHub's per-review comments endpoint returns `line: null`, so findings were never linked to their comments. Fixed by reading the PR-wide list, which only showed up live because unit tests fake GitHub. The two findings posted before the fix were linked by hand.
+- **The C: drive filled up** (Docker's disk had grown to 19 GB). Docker's disk image was moved to D:, and 8.7 GB of old build cache was cleared.
+- Two image builds failed on connection resets during `npm ci`. The Dockerfile now retries npm downloads and keeps the npm cache between builds, so a retry only fetches what's missing.
+- With nothing new reviewed, the section listed every criterion as "not reviewed". It now shows coverage only when the diff was read.
+
 ## Week 15 · Review rules and settings
 
 **Done when:** "a rule in `rules.md` changes what gets flagged, without a code
