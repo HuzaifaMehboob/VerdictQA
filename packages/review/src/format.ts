@@ -4,6 +4,9 @@ import type { SkippedFile } from './gate';
 /** Marks VerdictQA's review body, so later weeks can find and update their own review. */
 export const REVIEW_MARKER = '<!-- verdictqa:review -->';
 
+/** The summary lists at most this many findings; the rest are counted. */
+const MAX_LISTED = 20;
+
 /**
  * Model text is posted under the App's name, so it must not ping anyone:
  * `@name` gets a zero-width space after the `@`, and our own marker can't be
@@ -13,8 +16,16 @@ export function neutralize(text: string): string {
   return text.replace(/@(?=[A-Za-z0-9-])/g, '@​').replaceAll(REVIEW_MARKER, '');
 }
 
+/**
+ * The inline comment, with the fix as a GitHub suggestion when the model gave
+ * one. Code in a fence is not scanned for mentions, so the suggestion is left
+ * as written; one that could close the fence early is dropped.
+ */
 export function inlineCommentBody(finding: Finding): string {
-  return `**${finding.severity} · ${neutralize(finding.title)}**\n\n${neutralize(finding.body)}`;
+  const text = `**${finding.severity} · ${neutralize(finding.title)}**\n\n${neutralize(finding.body)}`;
+  const suggestion = finding.suggestion;
+  if (suggestion === undefined || suggestion.includes('```')) return text;
+  return `${text}\n\n\`\`\`suggestion\n${suggestion.replace(/\n+$/, '')}\n\`\`\``;
 }
 
 export interface ReviewBodyInput {
@@ -24,7 +35,17 @@ export interface ReviewBodyInput {
   skipped: SkippedFile[];
   reviewedFiles: number;
   sha: string;
+  /** 0 (do not merge) to 5 (safe to merge); missing when no model call was made. */
+  confidence?: number;
+  /** Files whose changes were already reviewed at an earlier commit. */
+  unchangedFiles?: number;
+  /** Findings the verifier could not confirm. */
+  rejected?: number;
+  /** Findings an earlier review of this PR already posted. */
+  repeated?: number;
 }
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export function reviewBody({
   summary,
@@ -33,6 +54,10 @@ export function reviewBody({
   skipped,
   reviewedFiles,
   sha,
+  confidence,
+  unchangedFiles = 0,
+  rejected = 0,
+  repeated = 0,
 }: ReviewBodyInput): string {
   const all = [...inline, ...general];
   const counts = (['P0', 'P1', 'P2'] as const)
@@ -40,28 +65,37 @@ export function reviewBody({
     .filter(([, count]) => count > 0)
     .map(([severity, count]) => `${count} ${severity}`)
     .join(' · ');
-  const files = `${reviewedFiles} file${reviewedFiles === 1 ? '' : 's'}`;
+  const files = plural(reviewedFiles, 'file');
   const tally =
     all.length === 0
-      ? `No problems found in ${files}.`
-      : `**${all.length} finding${all.length === 1 ? '' : 's'}** in ${files} · ${counts}` +
+      ? `No new problems found in ${files}.`
+      : `**${plural(all.length, 'finding')}** in ${files} · ${counts}` +
         (general.length > 0 ? ` · ${inline.length} inline, ${general.length} below` : '');
 
   const lines = [REVIEW_MARKER, '### VerdictQA code review', ''];
   if (summary.trim()) lines.push(neutralize(summary.trim()), '');
-  lines.push(tally);
+  lines.push(confidence === undefined ? tally : `${tally} · merge confidence **${confidence}/5**`);
+
+  const notes = [
+    rejected > 0 && `${plural(rejected, 'finding')} dropped by the verifier`,
+    repeated > 0 && `${repeated} already reported`,
+    unchangedFiles > 0 && `${plural(unchangedFiles, 'file')} unchanged since the last review`,
+  ].filter(Boolean);
+  if (notes.length > 0) lines.push('', `<sub>${notes.join(' · ')}</sub>`);
+
   if (general.length > 0) {
-    lines.push('', '**Not on a changed line**', '');
-    for (const finding of general) {
+    lines.push('', '**Not posted inline**', '');
+    for (const finding of general.slice(0, MAX_LISTED)) {
       lines.push(
         `- **${finding.severity} · ${neutralize(finding.title)}** (\`${finding.path}:${finding.line}\`): ${neutralize(finding.body)}`,
       );
     }
+    if (general.length > MAX_LISTED) lines.push(`- …and ${general.length - MAX_LISTED} more`);
   }
   if (skipped.length > 0) {
     lines.push(
       '',
-      `<details><summary>Not reviewed: ${skipped.length} file${skipped.length === 1 ? '' : 's'}</summary>`,
+      `<details><summary>Not reviewed: ${plural(skipped.length, 'file')}</summary>`,
       '',
       ...skipped.map((file) => `- \`${file.path}\`: ${file.reason}`),
       '',
