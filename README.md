@@ -40,6 +40,7 @@ cp .env.example .env                       # GitHub App, Jira token, ENCRYPTION_
 docker compose up -d --build               # dashboard on http://localhost:3001
 ```
 
+- **Disk:** the image is about 5 GB and builds add cache. On Windows, keep Docker's disk off a small system drive (Docker Desktop → Settings → Resources → Advanced → Disk image location), and clear old build cache now and then with `docker builder prune`.
 - **Services:** `api` (webhooks and the dashboard API on :3000), `worker` (runs the tests in Chromium) and `web` (dashboard on :3001). They share one volume, `data`, which holds the SQLite database, screenshots and the Claude Code login. The API applies database migrations when it starts, and the worker waits for it.
 - **`.env`:** `GITHUB_PRIVATE_KEY_PATH` is the `.pem` file on your machine; compose mounts it into the worker. `qa.config.yaml` is mounted read-only.
 - **Claude Code login** (the worker calls `claude -p`). Choose one:
@@ -66,9 +67,10 @@ Create the API token at Atlassian account settings → Security → API tokens
 
 ## MCP server (use VerdictQA from Claude Code)
 
-`apps/api/src/mcp.ts` is a small MCP server over stdio with three tools:
+`apps/api/src/mcp.ts` is a small MCP server over stdio with four tools:
 `list_runs` (filter by repo, ticket and result), `get_run` (verdicts, reasons,
-screenshots, the generated test and usage) and `rerun`. This repo's
+screenshots, the generated test and usage), `rerun`, and `list_findings` (code
+review findings for a repo or PR, to fix them from Claude Code). This repo's
 [`.mcp.json`](.mcp.json) registers it, so Claude Code offers it when opened
 here. Ask, for example, "why did the last PD-2 run fail?".
 
@@ -87,6 +89,8 @@ label is on, each push is reviewed again, but only the files that changed.
 - **Few, right comments:** a second, cheaper call (the `parse` model, Haiku) checks every finding against the code and drops what it can't confirm. Only P0 and P1 go inline, at most 10; the rest are listed in the summary. A finding already posted on the PR is never repeated.
 - **Cost:** lockfiles, build output, snapshots, binaries and deleted files are skipped before any model call, and so are files unchanged since the PR's last review. Re-reviewing an unchanged PR makes no call, and a push that changed nothing new posts nothing. A review is usually one Sonnet call (the `repair` model) plus one Haiku check, within `usage.maxPerRun`.
 - **Safety:** secrets are masked in the diff, the answer is checked against a schema before anything is posted, and model text cannot @mention anyone. Bots never trigger a review.
+- **One comment and a check:** the QA results and a code review summary (counts, merge confidence, which Jira acceptance criteria the diff touches) share **one** PR comment, each part updated on its own. An advisory **VerdictQA review** Check Run is added when the GitHub App has the **Checks: Read & write** permission (it never fails a merge by itself).
+- **Learns from 👍/👎:** react to an inline comment. Reactions are read before each review of the repo; a kind of finding (e.g. `missing-await`) with more 👎 than 👍 is turned off for the repo, also under another label. When a PR closes, VerdictQA records which findings were addressed (their file changed later in the PR).
 - **Team rules and settings:** put rules in `.verdictqa/rules.md` in the repo (both the reviewer and the verifier apply them). Per repo, the dashboard sets strictness, inline comments per review, ignore paths, reviews on push and a monthly call budget ([configuration](docs/configuration.md)). The **Reviews** page lists every review with its findings.
 - **Setup:** the repo must be switched on in the dashboard. Create the label with `gh label create verdictqa-review`. For the comment trigger, subscribe the GitHub App to **Issue comment** events (App settings → Permissions & events).
 
