@@ -95,6 +95,40 @@ export interface RunFilters {
   page?: number;
 }
 
+export interface ReviewFinding {
+  id: number;
+  path: string;
+  line: number;
+  severity: 'P0' | 'P1' | 'P2';
+  title: string;
+  body: string;
+  inline: boolean;
+}
+
+export interface ReviewItem {
+  id: number;
+  repo: string;
+  pr: number;
+  trigger: 'label' | 'comment' | 'push';
+  status: 'queued' | 'running' | 'done' | 'failed';
+  headSha: string | null;
+  summary: string | null;
+  confidence: number | null;
+  reviewUrl: string | null;
+  usage: { calls: number; costUsd: number } | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  findings: ReviewFinding[];
+}
+
+export interface ReviewsPage {
+  reviews: ReviewItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface SettingsResponse {
   settings: RepoSettings;
   source: 'repo' | 'config';
@@ -118,6 +152,12 @@ export const getRuns = (filters: RunFilters) => {
   return api<RunsPage>(`/runs?${query}`);
 };
 export const getRun = (id: number) => api<RunDetail>(`/runs/${id}`);
+export const getReviews = ({ repo, page }: { repo?: string; page?: number }) => {
+  const query = new URLSearchParams();
+  if (repo) query.set('repo', repo);
+  if (page && page > 1) query.set('page', String(page));
+  return api<ReviewsPage>(`/reviews?${query}`);
+};
 export const rerun = (id: number) =>
   api<{ jobId: number }>(`/runs/${id}/rerun`, { method: 'POST' });
 
