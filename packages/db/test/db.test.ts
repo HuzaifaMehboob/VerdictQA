@@ -44,10 +44,12 @@ describe('openDb', () => {
     expect(tables).toEqual([
       'artifacts',
       'credentials',
+      'findings',
       'jobs',
       'repo_settings',
       'repos',
       'results',
+      'reviews',
       'runs',
       'sessions',
     ]);

@@ -155,3 +155,52 @@ export const repoSettings = sqliteTable('repo_settings', {
   /** GitHub login of whoever saved them last. */
   updatedBy: text('updated_by'),
 });
+
+/**
+ * A code review of a PR (week 13), queued by the `verdictqa-review` label or an
+ * `@verdictqa review` comment. Its own queue, apart from the QA jobs, so the two
+ * flows never get in each other's way.
+ */
+export const reviews = sqliteTable('reviews', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  repoId: integer('repo_id')
+    .notNull()
+    .references(() => repos.id),
+  pr: integer('pr').notNull(),
+  /** What asked for it. */
+  trigger: text('trigger', { enum: ['label', 'comment'] }).notNull(),
+  status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
+    .notNull()
+    .default('queued'),
+  attempts: integer('attempts').notNull().default(0),
+  /** The commit that was reviewed; known once the worker has read the PR. */
+  headSha: text('head_sha'),
+  /** The review's summary, as posted. */
+  summary: text('summary'),
+  /** Link to the GitHub review (or to the comment explaining why none was posted). */
+  reviewUrl: text('review_url'),
+  usageCalls: integer('usage_calls'),
+  usageTokens: integer('usage_tokens'),
+  usageCostUsd: real('usage_cost_usd'),
+  error: text('error'),
+  ...timestamps,
+  updatedAt: text('updated_at').notNull(),
+  finishedAt: text('finished_at'),
+});
+
+/** One issue a review found in the diff. */
+export const findings = sqliteTable('findings', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  reviewId: integer('review_id')
+    .notNull()
+    .references(() => reviews.id, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  line: integer('line').notNull(),
+  /** P0 must fix (breaks or is unsafe), P1 should fix, P2 worth a look. */
+  severity: text('severity', { enum: ['P0', 'P1', 'P2'] }).notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  /** Posted as an inline comment on its line; otherwise listed in the summary. */
+  inline: integer('inline', { mode: 'boolean' }).notNull(),
+  ...timestamps,
+});
