@@ -9,7 +9,7 @@ An agent that reads Jira tickets and tests a web app against their acceptance cr
 | `packages/engine` | Test engine and the `qa` command line (Jira reader for now) |
 | `packages/shared` | Config schema (Zod) and loader shared by every package      |
 | `packages/db`     | Database layer (later sprint)                               |
-| `apps/api`        | HTTP API (later sprint)                                     |
+| `apps/api`        | NestJS API: receives GitHub webhooks for labelled PRs       |
 | `apps/web`        | Dashboard (later sprint)                                    |
 | `apps/demo`       | Tiny static demo app the agent tests, deployed on Vercel    |
 | `docs/`           | Jira tickets for the demo app, notes                        |
@@ -138,6 +138,32 @@ can contain the secret. Don't share them publicly.
 Plain Playwright works too: `npm run test:e2e` starts the local demo app on
 :5173 and runs `tests/qa`, and `BASE_URL=https://... npx playwright test` runs
 against another URL. In PowerShell, use `$env:BASE_URL="https://..."`.
+
+## GitHub App and webhooks (`apps/api`)
+
+The API receives webhooks from a GitHub App. When a PR is labelled
+`ready-for-qa`, or gets new commits while it has that label, it finds the Jira
+key in the branch name (then the PR title) and queues a run. For now that
+means it logs `run queued for PD-12` with the repo, PR number and commit SHA.
+Week 6 will actually run the tests.
+
+```sh
+npm run dev -w apps/api      # API on http://localhost:3000 (GET /health, POST /webhooks/github)
+npm run smee -w apps/api     # forwards GitHub's webhooks from smee.io to localhost
+```
+
+- **Signature:** every webhook's `X-Hub-Signature-256` is checked against the raw body with the App's webhook secret. Anything unsigned or changed gets a 401.
+- **No Jira key** in the branch or title: the API logs a warning. Week 6 will turn that into a "No Jira ticket found" comment.
+- **Settings** go in `.env` (see `.env.example`): `GITHUB_WEBHOOK_SECRET` (the same value as in the App) and `SMEE_URL`. Without `SMEE_URL`, `npm run smee` creates a channel and prints it. `GITHUB_APP_ID` and `GITHUB_PRIVATE_KEY_PATH` are used from week 6. Keep the App's `.pem` key outside the repo (`*.pem` is git-ignored anyway).
+- **NestJS runs under tsx**, like the engine. esbuild emits no decorator metadata, so constructor dependencies are named with `@Inject(...)`.
+
+### Setting up the GitHub App
+
+1. GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**.
+2. Webhook URL: your smee.io channel. Webhook secret: the value of `GITHUB_WEBHOOK_SECRET`.
+3. Repository permissions: Pull requests _read and write_; Contents and Deployments _read-only_. Subscribe to **Pull request** and **Deployment status**.
+4. Create it, generate a private key (keep it outside the repo), and **install it on the repo only** (_Only select repositories_).
+5. Create the label: `gh label create ready-for-qa`.
 
 ## Scripts
 

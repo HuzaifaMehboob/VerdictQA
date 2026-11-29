@@ -2,6 +2,30 @@
 
 What changed each week, and what was verified.
 
+## Week 5 · Connect GitHub (QA-11, QA-13)
+
+**Done when:** "labelling a PR `ready-for-qa` in the demo repo logs 'run
+queued for PD-12' on your laptop." Met, with the real GitHub App.
+
+- **API (`apps/api`):** NestJS on Fastify. `GET /health` returns `ok`, and the API imports `@qa/engine` from the workspace. `@qa/shared` isn't needed yet; it comes in week 6 with the config.
+- **Webhooks (QA-11):** `POST /webhooks/github` checks `X-Hub-Signature-256` with `@octokit/webhooks` and rejects failures with 401. `pull_request.labeled` with `ready-for-qa`, and `synchronize` while the PR has that label, queue a run. Everything else is ignored.
+- **Jira key (QA-13):** `findIssueKey` in the engine, branch name first, then title (regex `[A-Z][A-Z0-9]+-d+`). No key: a warning is logged and the "No Jira ticket found" comment is planned for week 6.
+- **GitHub App:** `VerdictQA Dev`, installed on this repo only. The webhook URL is a smee.io channel forwarded to localhost by `npm run smee -w apps/api`.
+
+### Verified
+
+| Check                                                                 | Result                                                                         |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Label test PR #5 (`feature/PD-1-webhook-test`) `ready-for-qa`         | `run queued for PD-1 · HuzaifaMehboob/VerdictQA#5 · commit 0ada8ff… · labeled` |
+| Push a commit to the labelled PR                                      | `run queued for PD-1 · … · commit 2d78b0a… · synchronize`                      |
+| The `opened` event of the same PR                                     | Ignored (`pull_request.opened is not handled`)                                 |
+| Unsigned or tampered requests (unit tests and a local signed request) | 401, nothing queued                                                            |
+
+**Week 6 risk, confirmed:** the Vercel preview of PR #5 built, but the repo has
+**0 GitHub deployments** and the app got **0 `deployment_status` events**. Vercel
+only posts a commit status, and its link goes to the Vercel dashboard, not the
+preview. Week 6 Session 1 needs another way to find the preview URL.
+
 ## Week 4 · Explain failures and track usage (QA-8, QA-9, QA-10)
 
 **Done when:** "the demo run reports the planted bug as a real bug and prints
