@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { ProcessTimeoutError, runProcess, type ProcessResult, type ProcessRunner } from './process';
 
@@ -6,20 +8,35 @@ import { ProcessTimeoutError, runProcess, type ProcessResult, type ProcessRunner
  * Calls Claude through Claude Code in headless mode, using the subscription
  * the local `claude` CLI is logged in with:
  *
- *   claude -p --model <model> --output-format json   (prompt on stdin)
+ *   claude -p --model <model> --input-format stream-json --output-format stream-json
  *
- * The call is stripped down to a plain text generator: no tools, no MCP
- * servers, no settings/hooks/plugins, our own system prompt, no saved session,
- * and it runs in the temp folder so no project CLAUDE.md is picked up.
+ * The prompt goes in on stdin as one stream-json user message, so it can carry
+ * images (e.g. a failure screenshot) next to the text. The call is stripped
+ * down to a plain text generator: no tools, no MCP servers, no
+ * settings/hooks/plugins, our own system prompt, no saved session, and it runs
+ * in the temp folder so no project CLAUDE.md is picked up.
  */
+
+/** The engine step a call belongs to, for usage reporting. */
+export type UsageStep = 'parse' | 'plan' | 'repair' | 'summarize';
 
 export interface AskClaudeRequest {
   model: string;
   prompt: string;
   /** Replaces Claude Code's default system prompt. */
   system?: string;
+  /** Image files (PNG, JPEG, GIF, WebP) sent before the prompt text. */
+  images?: string[];
+  step?: UsageStep;
   /** Short name for the log line, e.g. "parse PD-1". */
   label?: string;
+}
+
+export interface TokenUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreation: number;
 }
 
 export interface ClaudeAnswer {
@@ -29,6 +46,7 @@ export interface ClaudeAnswer {
   durationMs: number;
   /** As reported by Claude Code (list price; a subscription is not billed per call). */
   costUsd?: number;
+  tokens: TokenUsage;
 }
 
 /** Sends a prompt and returns the answer text. The engine's steps depend on this, not on the CLI. */
@@ -56,15 +74,34 @@ const resultSchema = z.object({
   is_error: z.boolean(),
   result: z.string().optional(),
   total_cost_usd: z.number().optional(),
+  usage: z
+    .object({
+      input_tokens: z.number().default(0),
+      output_tokens: z.number().default(0),
+      cache_read_input_tokens: z.number().default(0),
+      cache_creation_input_tokens: z.number().default(0),
+    })
+    .optional(),
 });
+
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+};
 
 export function claudeArgs(model: string, system: string): string[] {
   return [
     '-p',
     '--model',
     model,
+    '--input-format',
+    'stream-json',
     '--output-format',
-    'json',
+    'stream-json',
+    '--verbose',
     '--tools',
     '',
     '--strict-mcp-config',
@@ -76,6 +113,20 @@ export function claudeArgs(model: string, system: string): string[] {
   ];
 }
 
+/** The stdin line: one user message with the images first, then the prompt. */
+export async function userMessage(prompt: string, images: string[] = []): Promise<string> {
+  const imageBlocks = await Promise.all(
+    images.map(async (file) => {
+      const mediaType = IMAGE_TYPES[path.extname(file).toLowerCase()];
+      if (!mediaType) throw new ClaudeError(`Unsupported image type: ${file}`);
+      const data = (await readFile(file)).toString('base64');
+      return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+    }),
+  );
+  const content = [...imageBlocks, { type: 'text', text: prompt }];
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`;
+}
+
 export async function askClaude(
   request: AskClaudeRequest,
   options: AskClaudeOptions = {},
@@ -84,11 +135,12 @@ export async function askClaude(
   const command = options.command ?? process.env.QA_CLAUDE_BIN ?? 'claude';
   const args = claudeArgs(request.model, request.system ?? DEFAULT_SYSTEM_PROMPT);
   const label = request.label ? `${request.label} ` : '';
+  const input = await userMessage(request.prompt, request.images);
 
   const started = performance.now();
   const output = await run(command, args, {
     cwd: tmpdir(),
-    input: request.prompt,
+    input,
     timeoutMs: options.timeoutMs ?? 5 * 60_000,
   }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') {
@@ -111,11 +163,18 @@ export async function askClaude(
   const cost = parsed.total_cost_usd === undefined ? '' : ` ~$${parsed.total_cost_usd.toFixed(4)}`;
   options.log?.(`claude ${label}${request.model} ${(durationMs / 1000).toFixed(1)}s${cost}`);
 
+  const usage = parsed.usage;
   return {
     text: parsed.result,
     model: request.model,
     durationMs,
     costUsd: parsed.total_cost_usd,
+    tokens: {
+      input: usage?.input_tokens ?? 0,
+      output: usage?.output_tokens ?? 0,
+      cacheRead: usage?.cache_read_input_tokens ?? 0,
+      cacheCreation: usage?.cache_creation_input_tokens ?? 0,
+    },
   };
 }
 
@@ -124,19 +183,21 @@ export function claudeAsk(options: AskClaudeOptions = {}): Ask {
   return async (request) => (await askClaude(request, options)).text;
 }
 
+/** Finds the final `result` event among the stream-json lines. */
 function parseResult(output: ProcessResult): z.infer<typeof resultSchema> {
-  let json: unknown;
-  try {
-    json = JSON.parse(output.stdout);
-  } catch {
-    const detail = (output.stderr || output.stdout).trim().slice(0, 500);
-    throw new ClaudeError(
-      `Claude Code exited with code ${output.code} without a JSON result.${detail ? ` Output: ${detail}` : ''}`,
-    );
+  const lines = output.stdout.split('\n').filter((line) => line.trim());
+  for (const line of lines.reverse()) {
+    let json: unknown;
+    try {
+      json = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const result = resultSchema.safeParse(json);
+    if (result.success) return result.data;
   }
-  const result = resultSchema.safeParse(json);
-  if (!result.success) {
-    throw new ClaudeError(`Unexpected Claude Code output: ${output.stdout.slice(0, 300)}`);
-  }
-  return result.data;
+  const detail = (output.stderr || output.stdout).trim().slice(-500);
+  throw new ClaudeError(
+    `Claude Code exited with code ${output.code} without a result.${detail ? ` Output: ${detail}` : ''}`,
+  );
 }

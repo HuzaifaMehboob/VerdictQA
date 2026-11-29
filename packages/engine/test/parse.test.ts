@@ -64,7 +64,7 @@ describe('parseCriteria', () => {
     expect(criteria).toHaveLength(2);
     const retry = ask.mock.calls[1]![0];
     expect(retry.label).toBe('parse PD-1 (retry)');
-    expect(retry.prompt).toContain('not valid: the answer contains no JSON array');
+    expect(retry.prompt).toContain('not usable: the answer contains no JSON array');
     expect(retry.prompt).toContain('Sure! Here are the criteria.');
   });
 

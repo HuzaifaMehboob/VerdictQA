@@ -1,9 +1,25 @@
 export { adfToText } from './adf';
 export type { AdfNode } from './adf';
-export { askClaude, claudeArgs, claudeAsk, ClaudeError, DEFAULT_SYSTEM_PROMPT } from './claude';
-export type { Ask, AskClaudeOptions, AskClaudeRequest, ClaudeAnswer } from './claude';
+export { askValidated, extractJson, schemaProblems } from './answer';
+export type { AskValidatedOptions } from './answer';
+export {
+  askClaude,
+  claudeArgs,
+  claudeAsk,
+  ClaudeError,
+  DEFAULT_SYSTEM_PROMPT,
+  userMessage,
+} from './claude';
+export type {
+  Ask,
+  AskClaudeOptions,
+  AskClaudeRequest,
+  ClaudeAnswer,
+  TokenUsage,
+  UsageStep,
+} from './claude';
 export { extractAcceptanceCriteria } from './criteria';
-export { formatCriteria, formatRun, formatTicket } from './format';
+export { formatCriteria, formatRun, formatTicket, formatUsage } from './format';
 export { generateSpec, generateSpecs, specPathFor } from './generate';
 export type { GenerateOptions, GeneratedSpec } from './generate';
 export { getTicket, JiraError, normalizeIssueKey, toTicket } from './jira';
@@ -18,19 +34,26 @@ export {
   fetchPageSnapshot,
   planPrompt,
   PlanError,
+  prepareTestCode,
   writeTest,
 } from './plan';
 export { runProcess } from './process';
 export type { ProcessResult, ProcessRunner } from './process';
-export { countResults, parsePlaywrightReport, reportErrors } from './results';
-export type { CriterionResult, RunCounts } from './results';
-export { prepareSpecs, runTests, runTickets } from './run';
+export { readErrorDetails, triageFailures } from './repair';
+export type { TriageOptions } from './repair';
+export { countResults, outcomeOf, parsePlaywrightReport, reportErrors } from './results';
+export type { CriterionResult, Outcome, RunCounts, Triage } from './results';
+export { prepareSpecs, runTests, runTickets, saveRun } from './run';
 export type { PreparedSpec, RunTestsOptions, RunTicketsOptions, TestRun } from './run';
 export { newRunId, runPaths, runPlaywright, RunError } from './runner';
-export { buildSpecFile } from './spec';
+export { buildSpecFile, extractTestSource, replaceTestSource } from './spec';
 export { criterionTag, parseCriterionTag, tagTestTitle, taggedTitle } from './tags';
 export type { CriterionRef } from './tags';
 export { assertSafeTarget, TargetError } from './target';
 export { loadTicketsFile, parseTicketsMarkdown, ticketsFileSource } from './tickets-file';
+export { triageFailure, TriageError, triagePrompt } from './triage';
+export type { TriageAnswer, TriageInput } from './triage';
+export { UsageLimitError, UsageMeter } from './usage';
+export type { UsageReport, UsageTotals } from './usage';
 export { assertNotBlockedByVercel, VERCEL_BYPASS_ENV, vercelBypassHeaders } from './vercel';
 export { run } from './cli';

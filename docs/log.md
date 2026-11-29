@@ -2,6 +2,26 @@
 
 What changed each week, and what was verified.
 
+## Week 4 · Explain failures and track usage (QA-8, QA-9, QA-10)
+
+**Done when:** "the demo run reports the planted bug as a real bug and prints
+total usage." Met.
+
+- **Triage (QA-8):** each failure goes to `models.repair` (Sonnet) with the criterion, the test, Playwright's error, call log and element snapshot (`error-context.md`), and the failure **screenshot as an image**. Claude Code takes images through `--input-format stream-json` with no tools enabled. The answer is `{ verdict, reason, fixedTest? }`, validated with Zod. An unusable answer, including an unusable fixed test, gets one retry.
+- **One repair (QA-8):** for a broken test, the fix replaces it in the spec and only that criterion is rerun (`--grep` on its tag). Pass: the fix is kept. Fail: the original is restored and the criterion is reported as "test could not be repaired". Never more than one rerun.
+- **Usage (QA-9):** every call's tokens and list-price cost are recorded per step (parse, plan, repair). `usage.maxPerRun` caps **model calls** per run. When the cap is reached, the run keeps its finished verdicts, marks the rest "could not triage", reports "Stopped early", and saves `usage.json`.
+- **`qa run` (QA-10):** `--ticket` (repeatable) and `--url` work as in the plan. Output is ✓ pass, ✗ real bug, ⚠ vague or unrepaired, then the totals and usage. Exit code 1 on a real bug.
+- **Cleanup:** the retry-once logic shared by parse, plan and triage is now one helper (`answer.ts`).
+
+### Verified
+
+| Check                                                            | Result                                                                                                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bug preview, `--ticket PD-2 --ticket PD-3 --url <preview>`       | **AC4 and AC3: real bug**, with reasons citing the screenshot ("1 item, 1 open"). Usage: 2 of 50 calls (repair 2), about $0.03. Exit code 1.  |
+| A test broken on purpose (wrong button name), against production | Triage said broken test, the fix passed its single rerun and was saved, and the spec ended byte-identical to the original                     |
+| `maxPerRun: 1` on the bug preview                                | First verdict kept, the second failure marked "could not triage: usage cap reached", "Stopped early" printed, `usage.json` saved, exit code 1 |
+| Production, all tickets                                          | 19 of 19 passed, 0 model calls, exit code 0                                                                                                   |
+
 ## Week 3 follow-up · Protected Vercel previews
 
 The demo is on Vercel (`https://verdictqa.vercel.app`, Root Directory

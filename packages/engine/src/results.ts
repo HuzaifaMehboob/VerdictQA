@@ -17,6 +17,18 @@ export interface CriterionResult {
   screenshots: string[];
   /** Trace kept for a failed test, relative to `root`. */
   trace?: string;
+  /** Playwright's error-context.md of a failed test (full error, call log, element snapshot). */
+  errorContext?: string;
+  /** Set for failures once they have been triaged. */
+  triage?: Triage;
+}
+
+export interface Triage {
+  /** `unknown` when triage itself failed (e.g. the model gave no valid answer). */
+  verdict: 'real_bug' | 'broken_test' | 'unknown';
+  reason: string;
+  /** For broken tests: whether the one repair attempt made the test pass. */
+  repaired?: boolean;
 }
 
 /** The parts of Playwright's JSON reporter output that we read. */
@@ -87,8 +99,13 @@ function toResult(spec: PwSpec, test: PwTest, root: string): CriterionResult {
 
   const error = cleanMessage(last?.errors?.[0]?.message);
   if (result.status === 'fail' && error) result.error = error;
-  const trace = attachments.find((a) => a.name === 'trace' && a.path);
-  if (result.status === 'fail' && trace) result.trace = relative(trace.path!);
+  const find = (name: string) => attachments.find((a) => a.name === name && a.path)?.path;
+  if (result.status === 'fail') {
+    const trace = find('trace');
+    const errorContext = find('error-context');
+    if (trace) result.trace = relative(trace);
+    if (errorContext) result.errorContext = relative(errorContext);
+  }
   return result;
 }
 
@@ -98,18 +115,35 @@ function cleanMessage(message: string | undefined): string | undefined {
   return stripVTControlCharacters(message).split('\n').slice(0, 6).join('\n').trim() || undefined;
 }
 
+/**
+ * What a result means for the person reading the report:
+ * pass (✓), a real bug (✗), something to look at (⚠: a broken test that
+ * could not be repaired, or a failure that could not be triaged), or a vague
+ * criterion with no test (⚠).
+ */
+export type Outcome = 'pass' | 'real_bug' | 'attention' | 'vague';
+
+export function outcomeOf(result: CriterionResult): Outcome {
+  if (result.status === 'pass') return 'pass';
+  if (result.status === 'skip') return 'vague';
+  return result.triage?.verdict === 'real_bug' ? 'real_bug' : 'attention';
+}
+
 export interface RunCounts {
   total: number;
   passed: number;
-  failed: number;
-  skipped: number;
+  realBugs: number;
+  attention: number;
+  vague: number;
 }
 
 export function countResults(results: CriterionResult[]): RunCounts {
+  const count = (outcome: Outcome) => results.filter((r) => outcomeOf(r) === outcome).length;
   return {
     total: results.length,
-    passed: results.filter((r) => r.status === 'pass').length,
-    failed: results.filter((r) => r.status === 'fail').length,
-    skipped: results.filter((r) => r.status === 'skip').length,
+    passed: count('pass'),
+    realBugs: count('real_bug'),
+    attention: count('attention'),
+    vague: count('vague'),
   };
 }

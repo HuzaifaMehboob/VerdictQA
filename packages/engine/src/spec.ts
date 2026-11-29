@@ -1,7 +1,7 @@
 import { format, resolveConfig } from 'prettier';
 import type { Ticket } from './jira';
 import type { Criterion } from './parse';
-import { taggedTitle } from './tags';
+import { criterionTag, taggedTitle, type CriterionRef } from './tags';
 
 /** Used when the output folder has no Prettier config of its own (matches this repo's). */
 const FALLBACK_STYLE = { singleQuote: true, trailingComma: 'all', printWidth: 100 } as const;
@@ -40,6 +40,52 @@ export async function buildSpecFile(
     '',
   ].join('\n');
 
+  return formatSpec(source, filePath);
+}
+
+async function formatSpec(source: string, filePath: string): Promise<string> {
   const options = (await resolveConfig(filePath)) ?? FALLBACK_STYLE;
   return format(source, { ...options, filepath: filePath });
+}
+
+/** Line range of the test tagged `ref`: from its `test(` line to its closing `});`. */
+function findTest(lines: string[], ref: CriterionRef): { start: number; end: number } | undefined {
+  const tagLine = lines.findIndex((line) => line.includes(criterionTag(ref)));
+  if (tagLine === -1) return undefined;
+  let start = tagLine;
+  while (start >= 0 && !/^\s*test(?:\.\w+)?\(/.test(lines[start]!)) start--;
+  if (start < 0) return undefined;
+
+  const indent = /^\s*/.exec(lines[start]!)![0];
+  for (let end = start; end < lines.length; end++) {
+    const line = lines[end]!;
+    if (line === `${indent}});` || (end === start && line.trimEnd().endsWith('});'))) {
+      return { start, end };
+    }
+  }
+  return undefined;
+}
+
+/** The source of one criterion's test in a generated spec, without its indentation. */
+export function extractTestSource(source: string, ref: CriterionRef): string | undefined {
+  const lines = source.split('\n');
+  const range = findTest(lines, ref);
+  if (!range) return undefined;
+  const block = lines.slice(range.start, range.end + 1);
+  const indent = /^\s*/.exec(block[0]!)![0].length;
+  return block.map((line) => line.slice(Math.min(indent, /^\s*/.exec(line)![0].length))).join('\n');
+}
+
+/** Swaps one criterion's test for `code` and reformats the spec. Throws if the test is not there. */
+export async function replaceTestSource(
+  source: string,
+  ref: CriterionRef,
+  code: string,
+  filePath: string,
+): Promise<string> {
+  const lines = source.split('\n');
+  const range = findTest(lines, ref);
+  if (!range) throw new Error(`No test tagged ${criterionTag(ref)} in ${filePath}`);
+  lines.splice(range.start, range.end - range.start + 1, code);
+  return formatSpec(lines.join('\n'), filePath);
 }

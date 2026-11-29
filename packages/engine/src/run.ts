@@ -10,7 +10,9 @@ import {
   type CriterionResult,
   type RunCounts,
 } from './results';
+import { triageFailures } from './repair';
 import { newRunId, runPaths, runPlaywright, type RunPlaywrightOptions } from './runner';
+import type { UsageMeter, UsageReport } from './usage';
 
 export interface TestRun {
   runId: string;
@@ -26,6 +28,10 @@ export interface TestRun {
   /** The run folder and the results file in it, relative to the repo root. */
   dir: string;
   resultsFile: string;
+  /** Model usage of the whole run (saved separately as usage.json). */
+  usage?: UsageReport;
+  /** Set when the run stopped early, e.g. because the usage cap was reached. */
+  stoppedBy?: string;
 }
 
 export interface RunTestsOptions {
@@ -68,8 +74,17 @@ export async function runTests(options: RunTestsOptions): Promise<TestRun> {
     dir: relative(paths.dir),
     resultsFile: relative(paths.results),
   };
-  await writeFile(paths.results, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
+  await saveRun(run, root);
   return run;
+}
+
+/** Writes `results.json`, and `usage.json` when the run has usage, into the run folder. */
+export async function saveRun(run: TestRun, root: string): Promise<void> {
+  const { usage, ...results } = run;
+  const write = (file: string, data: unknown) =>
+    writeFile(path.join(root, run.dir, file), `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  await write('results.json', results);
+  if (usage) await write('usage.json', usage);
 }
 
 export interface PreparedSpec {
@@ -80,11 +95,14 @@ export interface PreparedSpec {
 }
 
 export interface RunTicketsOptions
-  extends Omit<GenerateOptions, 'outDir'>, Omit<RunTestsOptions, 'files'> {
+  extends Omit<GenerateOptions, 'outDir' | 'models'>, Omit<RunTestsOptions, 'files'> {
+  models: GenerateOptions['models'] & { repair: string };
   /** Folder of generated specs, e.g. `<root>/tests/qa`. */
   testsDir: string;
   /** Regenerate every spec even when its ticket has not changed. */
   regenerate?: boolean;
+  /** Counts the run's model calls; its report is saved as usage.json. */
+  usage?: UsageMeter;
 }
 
 /**
@@ -126,11 +144,31 @@ export async function prepareSpecs(
   return prepared;
 }
 
+/**
+ * The whole flow for a set of tickets: reuse or write specs, run them,
+ * triage and repair failures, and save results and usage in the run folder.
+ * If the usage cap is reached during triage, the run keeps what it has and
+ * says so in `stoppedBy`.
+ */
 export async function runTickets(
   keys: string[],
   options: RunTicketsOptions,
 ): Promise<{ specs: PreparedSpec[]; run: TestRun }> {
   const specs = await prepareSpecs(keys, options);
-  const run = await runTests({ ...options, files: specs.map((spec) => spec.file) });
+  const tested = await runTests({ ...options, files: specs.map((spec) => spec.file) });
+
+  const { results, stoppedBy } = await triageFailures(tested.results, {
+    ...options,
+    model: options.models.repair,
+    runDir: path.join(options.root, tested.dir),
+  });
+  const run: TestRun = {
+    ...tested,
+    results,
+    counts: countResults(results),
+    usage: options.usage?.report(),
+    ...(stoppedBy && { stoppedBy }),
+  };
+  await saveRun(run, options.root);
   return { specs, run };
 }

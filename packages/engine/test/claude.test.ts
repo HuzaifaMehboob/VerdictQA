@@ -1,16 +1,28 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { askClaude, ClaudeError, DEFAULT_SYSTEM_PROMPT } from '../src/claude';
+import { askClaude, ClaudeError, DEFAULT_SYSTEM_PROMPT, userMessage } from '../src/claude';
 import type { ProcessRunner } from '../src/process';
 
-const success = (result: string) =>
-  JSON.stringify({
-    type: 'result',
-    subtype: 'success',
-    is_error: false,
-    result,
-    duration_ms: 1200,
+/** What Claude Code prints with --output-format stream-json: one JSON event per line, `result` last. */
+const stream = (result: Record<string, unknown>) =>
+  [
+    JSON.stringify({ type: 'system', subtype: 'init' }),
+    JSON.stringify({ type: 'assistant', message: {} }),
+    JSON.stringify({ type: 'result', subtype: 'success', is_error: false, ...result }),
+  ].join('\n');
+
+const success = (text: string) =>
+  stream({
+    result: text,
     total_cost_usd: 0.0012,
+    usage: {
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_read_input_tokens: 100,
+      cache_creation_input_tokens: 20,
+    },
   });
 
 function fakeRunner(stdout: string, code = 0) {
@@ -18,7 +30,7 @@ function fakeRunner(stdout: string, code = 0) {
 }
 
 describe('askClaude', () => {
-  it('runs claude -p headless with the prompt on stdin and returns the text', async () => {
+  it('runs claude -p headless with stream-json and returns text, cost and tokens', async () => {
     const run = fakeRunner(success('pong'));
     const log = vi.fn();
 
@@ -27,8 +39,12 @@ describe('askClaude', () => {
       { run, log, command: 'claude' },
     );
 
-    expect(answer).toMatchObject({ text: 'pong', model: 'claude-haiku-5-5', costUsd: 0.0012 });
-    expect(answer.durationMs).toBeGreaterThanOrEqual(0);
+    expect(answer).toMatchObject({
+      text: 'pong',
+      model: 'claude-haiku-5-5',
+      costUsd: 0.0012,
+      tokens: { input: 10, output: 5, cacheRead: 100, cacheCreation: 20 },
+    });
 
     const [command, args, options] = run.mock.calls[0]!;
     expect(command).toBe('claude');
@@ -36,8 +52,11 @@ describe('askClaude', () => {
       '-p',
       '--model',
       'claude-haiku-5-5',
+      '--input-format',
+      'stream-json',
       '--output-format',
-      'json',
+      'stream-json',
+      '--verbose',
       '--tools',
       '',
       '--strict-mcp-config',
@@ -47,7 +66,10 @@ describe('askClaude', () => {
       '--system-prompt',
       DEFAULT_SYSTEM_PROMPT,
     ]);
-    expect(options.input).toBe('Reply with: pong');
+    expect(JSON.parse(options.input!)).toEqual({
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'text', text: 'Reply with: pong' }] },
+    });
     expect(options.cwd).toBe(tmpdir());
     expect(log).toHaveBeenCalledWith(
       expect.stringMatching(/^claude smoke claude-haiku-5-5 \d+\.\ds ~\$0\.0012$/),
@@ -61,25 +83,18 @@ describe('askClaude', () => {
   });
 
   it('throws when Claude Code reports an error', async () => {
-    const run = fakeRunner(
-      JSON.stringify({
-        type: 'result',
-        subtype: 'success',
-        is_error: true,
-        result: 'Not logged in',
-      }),
-    );
+    const run = fakeRunner(stream({ is_error: true, result: 'Not logged in' }));
     await expect(askClaude({ model: 'm', prompt: 'p' }, { run })).rejects.toThrow(
       /Claude \(m\) failed: Not logged in/,
     );
   });
 
-  it('throws a clear error when the output is not JSON', async () => {
+  it('throws a clear error when there is no result event', async () => {
     const run = vi.fn<ProcessRunner>(async () => ({ code: 1, stdout: '', stderr: 'boom' }));
     const promise = askClaude({ model: 'm', prompt: 'p' }, { run });
     await expect(promise).rejects.toBeInstanceOf(ClaudeError);
     await expect(askClaude({ model: 'm', prompt: 'p' }, { run })).rejects.toThrow(
-      /exited with code 1 without a JSON result\. Output: boom/,
+      /exited with code 1 without a result\. Output: boom/,
     );
   });
 
@@ -87,5 +102,25 @@ describe('askClaude', () => {
     await expect(
       askClaude({ model: 'm', prompt: 'p' }, { command: 'definitely-not-a-real-cli-qa' }),
     ).rejects.toThrow(/Could not find the Claude Code CLI/);
+  });
+});
+
+describe('userMessage', () => {
+  it('puts images before the prompt as base64 blocks', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-img-'));
+    try {
+      const png = path.join(dir, 'shot.png');
+      writeFileSync(png, Buffer.from([1, 2, 3]));
+      const message = JSON.parse(await userMessage('What is shown?', [png]));
+      expect(message.message.content).toEqual([
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AQID' } },
+        { type: 'text', text: 'What is shown?' },
+      ]);
+      await expect(userMessage('x', [path.join(dir, 'notes.txt')])).rejects.toThrow(
+        /Unsupported image type/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
