@@ -19,6 +19,10 @@ export const repos = sqliteTable('repos', {
   /** owner/name */
   name: text('name').notNull().unique(),
   installationId: integer('installation_id').notNull(),
+  /**
+   * Whether the agent runs on this repo; the worker skips disabled repos. New repos
+   * are inserted switched off (see upsertRepo) until someone turns them on in the dashboard.
+   */
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
   ...timestamps,
 });
@@ -107,4 +111,21 @@ export const credentials = sqliteTable('credentials', {
   /** `v1:<iv>:<tag>:<data>` from encryptSecret; never the plain value. */
   encryptedValue: text('encrypted_value').notNull(),
   updatedAt: text('updated_at').notNull(),
+});
+
+/**
+ * Dashboard login sessions (QA-21). The cookie holds a random id; only its
+ * SHA-256 hash is stored, so the table alone cannot be used to log in. The
+ * user's GitHub token is encrypted like other credentials.
+ */
+export const sessions = sqliteTable('sessions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  tokenHash: text('token_hash').notNull().unique(),
+  githubUserId: integer('github_user_id').notNull(),
+  login: text('login').notNull(),
+  avatarUrl: text('avatar_url'),
+  /** The user's GitHub access token (for listing their installations), encrypted. */
+  encryptedGithubToken: text('encrypted_github_token').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  ...timestamps,
 });
