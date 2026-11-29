@@ -29,10 +29,22 @@ export const configSchema = z
     target: z
       .object({
         stagingUrl: z.url({ protocol: /^https?$/ }).optional(),
+        /** URLs (origin, optionally with a path) that must never get the full test run. */
+        productionUrls: z.array(z.url({ protocol: /^https?$/ })).default([]),
         allowProduction: z.boolean().default(false),
       })
       .strict()
-      .default({ allowProduction: false }),
+      .default({ productionUrls: [], allowProduction: false }),
+    /** Smoke mode (`qa run --smoke`): pages that are only opened and checked, never clicked or typed in. */
+    smoke: z
+      .object({
+        pages: z
+          .array(z.string().startsWith('/', 'must be a path such as "/" or "/items"'))
+          .min(1)
+          .default(['/']),
+      })
+      .strict()
+      .default({ pages: ['/'] }),
     jira: z
       .object({
         baseUrl: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),

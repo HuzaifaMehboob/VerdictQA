@@ -39,7 +39,8 @@ describe('parseConfig', () => {
 
   it('defaults the whole target block when it is left out', () => {
     const { target: _target, ...rest } = valid;
-    expect(parseConfig(rest).target).toEqual({ allowProduction: false });
+    expect(parseConfig(rest).target).toEqual({ productionUrls: [], allowProduction: false });
+    expect(parseConfig(rest).smoke).toEqual({ pages: ['/'] });
   });
 
   it('fails with a clear message naming a missing field', () => {
