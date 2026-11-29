@@ -10,6 +10,7 @@ Vercel Deployment Protection, so the tests saw only a login redirect.
 
 - `VERCEL_AUTOMATION_BYPASS_SECRET` (in `.env`) is sent as Vercel's bypass header by both the engine (page snapshot and checks) and `playwright.config.ts` (the browser).
 - `qa generate` and `qa run` first check whether the URL redirects to Vercel's login (or gets a 401 from Vercel), and stop with instructions if so. Verified: without the secret, the protected preview fails in 2 s with the setup steps; production still passes 19 of 19.
+- **Week 3 Session 4 on a real Vercel preview:** with the secret set, `qa run --all` against the `demo/planted-bug-delete` preview failed **PD-2 AC4 and PD-3 AC3** and passed the other 17. The screenshot shows the item still in the list after confirming the delete. Production, with the same headers, passes 19 of 19.
 
 ## Week 3 · Run the tests (QA-6, QA-7)
 
