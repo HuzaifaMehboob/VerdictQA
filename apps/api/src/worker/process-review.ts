@@ -10,6 +10,7 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
+  reviewSalt,
 } from '@qa/review';
 import { withRepoSettings, type LoadedConfig, type RepoSettings } from '@qa/shared';
 import type { GitHubPort } from '../github/github-app';
@@ -36,10 +37,11 @@ export interface ReviewDeps {
  * reviewer to read, ask Claude (read-only tools), verify the findings, and
  * post ONE GitHub review: inline comments on diff lines, the rest in the
  * summary. Files unchanged since the PR's last review and findings it
- * already posted are left out (week 14). Until week 15 adds review
- * settings, the `repair` model (Sonnet) reviews and the `parse` model
- * (Haiku) verifies, within `usage.maxPerRun` calls.
- * Returns the review's URL, or undefined when a push changed nothing to review.
+ * already posted are left out (week 14). The repo's review settings and its
+ * `.verdictqa/rules.md` decide what is reviewed and how strictly (week 15).
+ * The `repair` model (Sonnet) reviews and the `parse` model (Haiku) verifies,
+ * within `usage.maxPerRun` calls and the repo's monthly budget.
+ * Returns the review's URL, or undefined when nothing was posted.
  */
 export async function processReview(review: Review, deps: ReviewDeps): Promise<string | undefined> {
   const log = deps.log ?? (() => {});
@@ -47,9 +49,37 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
     ...deps.config,
     ...withRepoSettings(deps.config, deps.repoSettings?.(review.repo)),
   };
+  const settings = config.review;
+  if (!settings.enabled) return skip(review, deps, 'code review is off in the repo settings');
+  if (review.trigger === 'push' && !settings.onPush) {
+    return skip(review, deps, 'reviews on push are off in the repo settings');
+  }
+
   const pull = await deps.github.getPullRequest(review);
   const target = { ...review, sha: pull.headSha };
+
+  // The monthly budget: a push stays quiet, an explicit request gets told why.
+  const left =
+    settings.monthlyCalls === undefined
+      ? Number.POSITIVE_INFINITY
+      : settings.monthlyCalls - deps.reviews.callsThisMonth(review.repo);
+  if (left <= 0) {
+    const reason = `the monthly review budget (${settings.monthlyCalls} model calls) is used up`;
+    if (review.trigger === 'push') return skip(review, deps, reason);
+    const reviewUrl = await deps.github.createReview(target, {
+      body: `${REVIEW_MARKER}
+### VerdictQA code review
+
+Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.`,
+      comments: [],
+    });
+    deps.reviews.skip(review.id, reason);
+    return reviewUrl;
+  }
+
   const diff = deps.mask(await deps.github.getPullDiff(review));
+  const rules = await deps.github.readFile(target, RULES_FILE);
+  const salt = reviewSalt(rules, settings.strictness);
   const previous = {
     fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
     findings: deps.reviews.postedFindings(review.repo, review.pr),
@@ -60,8 +90,8 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
   const usage = new UsageMeter(config.usage.maxPerRun);
   try {
     // Only check the repo out when a file has changes not reviewed yet.
-    const toReview = gateFiles(parseDiff(diff)).files.filter(
-      (file) => previous.fileHashes?.[file.path] !== diffHash(file),
+    const toReview = gateFiles(parseDiff(diff), settings.ignorePaths).files.filter(
+      (file) => previous.fileHashes?.[file.path] !== diffHash(file, salt),
     );
     if (toReview.length > 0) {
       await (deps.checkout ?? checkoutCommit)({
@@ -80,7 +110,11 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
       ask: usage.wrap(call),
       model: config.models.repair,
       verifyModel: config.models.parse,
-      maxCalls: config.usage.maxPerRun,
+      maxCalls: Math.min(config.usage.maxPerRun, left),
+      maxInline: settings.maxInline,
+      strictness: settings.strictness,
+      ignorePaths: settings.ignorePaths,
+      rules,
       repoDir: dir,
       previous,
       log,
@@ -127,6 +161,15 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** The team's review rules, read from the PR's head commit. */
+export const RULES_FILE = '.verdictqa/rules.md';
+
+function skip(review: Review, deps: ReviewDeps, reason: string): undefined {
+  deps.reviews.skip(review.id, reason);
+  deps.log?.(`review ${review.id}: skipped, ${reason}`);
+  return undefined;
 }
 
 /**

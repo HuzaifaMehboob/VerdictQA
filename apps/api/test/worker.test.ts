@@ -241,6 +241,7 @@ describe('workOnce', () => {
       usage: { maxPerRun: 7 },
       target: { stagingUrl: 'https://staging.example.com', productionUrls: [] },
       smoke: { pages: ['/'] },
+      review: config.review,
     };
     await workOnce(store, { ...deps, repoSettings: () => settings });
 

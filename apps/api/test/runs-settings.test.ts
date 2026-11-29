@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { JobStore, openDb, RunStore, SessionStore, setRepoEnabled, type Db } from '@qa/db';
+import {
+  JobStore,
+  openDb,
+  ReviewStore,
+  RunStore,
+  SessionStore,
+  setRepoEnabled,
+  type Db,
+} from '@qa/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
@@ -207,6 +215,35 @@ describe('runs and settings API', () => {
     });
   });
 
+  describe('GET /reviews', () => {
+    it('lists reviews of reachable repos with their findings', async () => {
+      const reviews = new ReviewStore(db);
+      const { id } = reviews.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'label' });
+      reviews.takeNext();
+      reviews.finish(id, {
+        headSha: 'abc',
+        summary: 'One bug.',
+        reviewUrl: 'https://github.com/x/pull/8#pullrequestreview-1',
+        confidence: 1,
+        fileHashes: {},
+        findings: [
+          { path: 'a.js', line: 3, severity: 'P0', title: 'Bug', body: 'b', inline: true },
+        ],
+      });
+      reviews.add({ repo: 'someone/private', pr: 1, installationId: 9, trigger: 'label' });
+
+      const body = (await get('/reviews')).json();
+      expect(body.total).toBe(1);
+      expect(body.reviews[0]).toMatchObject({
+        repo: REPO,
+        pr: 8,
+        confidence: 1,
+        findings: [{ severity: 'P0', title: 'Bug' }],
+      });
+      expect((await app.inject({ method: 'GET', url: '/reviews' })).statusCode).toBe(401);
+    });
+  });
+
   describe('settings', () => {
     const url = `/repos/${REPO}/settings`;
     const valid = {
@@ -227,6 +264,7 @@ describe('runs and settings API', () => {
           usage: testConfig.usage,
           target: { productionUrls: ['https://verdictqa.vercel.app'] },
           smoke: { pages: ['/'] },
+          review: testConfig.review,
         },
       });
     });
@@ -234,7 +272,11 @@ describe('runs and settings API', () => {
     it('saves valid settings for the repo and can reset them', async () => {
       const saved = await app.inject({ method: 'PUT', url, headers: { cookie }, payload: valid });
       expect(saved.statusCode).toBe(200);
-      expect(saved.json()).toMatchObject({ source: 'repo', settings: valid, updatedBy: 'octo' });
+      expect(saved.json()).toMatchObject({
+        source: 'repo',
+        settings: { ...valid, review: testConfig.review },
+        updatedBy: 'octo',
+      });
       expect((await get(url)).json().settings.models.plan).toBe('sonnet');
 
       const reset = await app.inject({ method: 'DELETE', url, headers: { cookie } });

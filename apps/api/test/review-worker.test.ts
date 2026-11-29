@@ -55,6 +55,7 @@ describe('reviewOnce', () => {
       downloadDir: vi.fn(),
       getPullRequest: vi.fn(async () => ({ title: 'Add tax', description: '', headSha: SHA })),
       getPullDiff: vi.fn(async () => DIFF),
+      readFile: vi.fn(async () => undefined),
       installationToken: vi.fn(async () => 'ghs_token'),
       createReview: vi.fn(async () => 'https://github.com/acme/shop/pull/8#pullrequestreview-1'),
     };
@@ -198,6 +199,67 @@ describe('reviewOnce', () => {
     expect(claude).toHaveBeenCalledOnce();
     expect(claude.mock.calls[0]![0].label).toBe('review');
     expect(github.createReview.mock.calls[0]![1].comments).toHaveLength(1);
+  });
+
+  describe('review settings', () => {
+    const withReview = (review: Partial<LoadedConfig['review']>) => {
+      deps.config = { ...deps.config, review: { ...deps.config.review, ...review } };
+    };
+
+    it('does nothing when code review is off for the repo', async () => {
+      withReview({ enabled: false });
+      await reviewOnce(store, deps);
+      expect(github.getPullRequest).not.toHaveBeenCalled();
+      expect(claude).not.toHaveBeenCalled();
+      expect(store.get(1)).toMatchObject({ status: 'done', error: expect.stringMatching(/off/) });
+    });
+
+    it('ignores pushes when reviews on push are off', async () => {
+      withReview({ onPush: false });
+      await reviewOnce(store, deps);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      claude.mockClear();
+      github.getPullDiff.mockResolvedValue(DIFF.replace('0.2', '0.3'));
+      await reviewOnce(store, deps);
+      expect(claude).not.toHaveBeenCalled();
+      expect(github.createReview).toHaveBeenCalledOnce();
+    });
+
+    it('reads .verdictqa/rules.md and applies strictness, max inline and ignore paths', async () => {
+      github.readFile.mockResolvedValue('- Every TODO is a P1.');
+      withReview({ strictness: 'high', maxInline: 1, ignorePaths: ['package-lock.json'] });
+      await reviewOnce(store, deps);
+      expect(github.readFile).toHaveBeenCalledWith(
+        expect.objectContaining({ sha: SHA }),
+        '.verdictqa/rules.md',
+      );
+      expect(claude.mock.calls[0]![0].prompt).toContain('- Every TODO is a P1.');
+      expect(claude.mock.calls[0]![0].prompt).toContain('as P2');
+      const review = github.createReview.mock.calls[0]![1];
+      expect(review.comments).toHaveLength(1);
+    });
+
+    it('stops at the monthly budget: tells an explicit request, stays quiet on a push', async () => {
+      withReview({ monthlyCalls: 2 });
+      await reviewOnce(store, deps); // 2 calls: review + verify
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      claude.mockClear();
+      await reviewOnce(store, deps);
+      expect(claude).not.toHaveBeenCalled();
+      expect(github.createReview.mock.calls[1]![1].body).toContain(
+        'monthly review budget (2 model calls) is used up',
+      );
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      expect(github.createReview).toHaveBeenCalledTimes(2);
+    });
+
+    it('spends at most what is left of the monthly budget', async () => {
+      withReview({ monthlyCalls: 1 });
+      await reviewOnce(store, deps);
+      // One call left: the review itself, no verifier.
+      expect(claude).toHaveBeenCalledOnce();
+    });
   });
 
   it('retries a crash, then says on the PR that it could not review', async () => {
