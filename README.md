@@ -1,39 +1,34 @@
 # VerdictQA
 
-An agent that reads Jira tickets and tests a web app against their acceptance criteria.
+**Tests every PR against its Jira ticket's acceptance criteria, before a human QA has to.**
 
-## Layout
+<!-- Demo GIF (to record): label a PR → the agent tests the preview → the results comment. Save it as docs/demo.gif and add:
+![Label a PR ready-for-qa; VerdictQA tests its preview and comments with the result per criterion](docs/demo.gif) -->
 
-| Path              | What it is                                                  |
-| ----------------- | ----------------------------------------------------------- |
-| `packages/engine` | Test engine and the `qa` command line (Jira reader for now) |
-| `packages/shared` | Config schema (Zod) and loader shared by every package      |
-| `packages/db`     | Drizzle + SQLite schema, migrations, job and run storage    |
-| `apps/api`        | NestJS API: receives GitHub webhooks for labelled PRs       |
-| `apps/web`        | Next.js dashboard: login, repos, runs, settings per repo    |
-| `apps/demo`       | Tiny static demo app the agent tests, deployed on Vercel    |
-| `docs/`           | Jira tickets for the demo app, notes                        |
+Label a pull request `ready-for-qa`. VerdictQA reads the linked Jira ticket,
+writes a Playwright test for each acceptance criterion, runs them against the
+PR's preview deployment, decides whether each failure is a **real bug** or a
+**broken test** (and repairs broken tests), then comments on the PR and the
+ticket with ✓ / ✗ / ⚠ per criterion and screenshots.
 
-This is an npm workspaces monorepo. Packages link to each other by version
-(`"@qa/shared": "*"`), and **every package lists every dependency it imports
-in its own `package.json`**. TypeScript runs straight from source through
-[tsx](https://tsx.is), so there is no build step yet.
+## How it works
 
-## Setup
-
-Needs Node.js 22.12 or newer.
-
-```sh
-npm install
-cp qa.config.example.yaml qa.config.yaml   # then fill in jira.baseUrl and jira.email
-cp .env.example .env                       # then paste your JIRA_API_TOKEN
+```mermaid
+flowchart LR
+  A["PR labelled<br/>ready-for-qa"] --> B["Jira ticket<br/>acceptance criteria"]
+  B --> C["Playwright tests<br/>(reused when criteria are unchanged)"]
+  C --> D["Run on the PR's<br/>preview deployment"]
+  D --> E["Triage failures:<br/>real bug or broken test"]
+  E --> F["Comment on<br/>the PR and Jira"]
 ```
 
-Create the API token at Atlassian account settings → Security → API tokens
-(<https://id.atlassian.com/manage-profile/security/api-tokens>). Both
-`qa.config.yaml` and `.env` are git-ignored.
+- **Cheap on repeat:** a test is written once per ticket and reused while its criteria stay the same, so re-testing a PR whose tests pass needs no model call.
+- **Safe:** production URLs only get a read-only smoke check; secrets are encrypted and masked in logs.
+- **Dashboard:** switch repos on, read every run with screenshots and test code, re-run, and change models and limits per repo.
 
-## Run with Docker
+More: [architecture](docs/architecture.md) · [configuration](docs/configuration.md) · [contributing](CONTRIBUTING.md).
+
+## Quick start (Docker)
 
 One image runs the API, the worker and the dashboard. Needs Docker with
 Compose, a [GitHub App](#setting-up-the-github-app) and a Jira API token.
@@ -54,6 +49,20 @@ docker compose up -d --build               # dashboard on http://localhost:3001
 - **Webhooks without a public URL:** `docker compose --profile smee up -d` also starts the smee.io forwarder (`SMEE_URL` in `.env`).
 - **Store the Jira token encrypted:** `docker compose exec api npm run credentials -w apps/api -- set JIRA_API_TOKEN`, then remove it from `.env`.
 - **Logs:** `docker compose logs -f worker`.
+
+## Develop locally
+
+Needs Node.js 22.12 or newer.
+
+```sh
+npm install
+cp qa.config.example.yaml qa.config.yaml   # then fill in jira.baseUrl and jira.email
+cp .env.example .env                       # then paste your JIRA_API_TOKEN
+```
+
+Create the API token at Atlassian account settings → Security → API tokens
+(<https://id.atlassian.com/manage-profile/security/api-tokens>). Both
+`qa.config.yaml` and `.env` are git-ignored.
 
 ## MCP server (use VerdictQA from Claude Code)
 
@@ -293,3 +302,7 @@ Every element has a `data-testid`.
   then gets a preview URL. Put that URL in `target.stagingUrl`.
 
 The tickets that describe it are in [`docs/jira-tickets.md`](docs/jira-tickets.md).
+
+## License
+
+[MIT](LICENSE)
