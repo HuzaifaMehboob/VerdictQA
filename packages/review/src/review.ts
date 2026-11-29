@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { askValidated, type Ask } from '@qa/engine';
 import { diffHash, parseDiff, type DiffFile } from './diff';
 import {
@@ -8,6 +9,7 @@ import {
   ReviewAnswerError,
   type Finding,
   type PostedFinding,
+  type Strictness,
 } from './findings';
 import { chunkFiles, gateFiles, type SkippedFile } from './gate';
 import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt } from './prompt';
@@ -33,6 +35,12 @@ export interface ReviewDiffOptions {
   /** Most model calls this review may make (the verifier counts as one). */
   maxCalls?: number;
   maxInline?: number;
+  /** Which severities go inline (low: P0 · medium: P0, P1 · high: all). */
+  strictness?: Strictness;
+  /** The repo's own globs for files never to review. */
+  ignorePaths?: string[];
+  /** The team's .verdictqa/rules.md, read from the checkout. */
+  rules?: string;
   maxChunkChars?: number;
   log?: (line: string) => void;
 }
@@ -75,11 +83,15 @@ export async function reviewDiff({
   previous = {},
   maxCalls = Number.POSITIVE_INFINITY,
   maxInline = DEFAULT_MAX_INLINE,
+  strictness = 'medium',
+  ignorePaths = [],
+  rules,
   maxChunkChars = DEFAULT_CHUNK_CHARS,
   log = () => {},
 }: ReviewDiffOptions): Promise<ReviewResult> {
-  const gated = gateFiles(parseDiff(diff));
-  const hashes = new Map(gated.files.map((file) => [file.path, diffHash(file)]));
+  const gated = gateFiles(parseDiff(diff), ignorePaths);
+  const salt = reviewSalt(rules, strictness);
+  const hashes = new Map(gated.files.map((file) => [file.path, diffHash(file, salt)]));
   const unchanged = gated.files.filter(
     (file) => previous.fileHashes?.[file.path] === hashes.get(file.path),
   );
@@ -109,7 +121,15 @@ export async function reviewDiff({
       request: {
         model,
         system: REVIEW_SYSTEM,
-        prompt: reviewPrompt({ title, description, files, part: index + 1, parts: chunks.length }),
+        prompt: reviewPrompt({
+          title,
+          description,
+          files,
+          part: index + 1,
+          parts: chunks.length,
+          rules,
+          strictness,
+        }),
         step: 'review',
         label,
         tools: READ_ONLY_TOOLS,
@@ -127,7 +147,14 @@ export async function reviewDiff({
 
   const verified =
     verifyModel && chunks.length < maxCalls
-      ? await verifyFindings({ ask, model: verifyModel, findings: found, files: reviewed, repoDir })
+      ? await verifyFindings({
+          ask,
+          model: verifyModel,
+          findings: found,
+          files: reviewed,
+          repoDir,
+          rules,
+        })
       : { confirmed: found, rejected: [] };
   const { fresh, repeated } = dropPosted(verified.confirmed, previous.findings ?? []);
 
@@ -138,9 +165,22 @@ export async function reviewDiff({
     skipped,
     summary: summaries.join('\n\n'),
     ...(confidences.length > 0 && { confidence: Math.min(...confidences) }),
-    ...placeFindings(fresh, reviewed, maxInline),
+    ...placeFindings(fresh, reviewed, maxInline, strictness),
     rejected: verified.rejected.length,
     repeated: repeated.length,
     fileHashes: Object.fromEntries(covered.map((file) => [file.path, hashes.get(file.path)!])),
   };
+}
+
+/**
+ * What a review was judged by, folded into each file's hash: new rules or a
+ * new strictness make every file count as changed. Empty for the defaults,
+ * so hashes saved before week 15 stay valid.
+ */
+export function reviewSalt(rules: string | undefined, strictness: Strictness): string {
+  const parts = [
+    rules?.trim() ? createHash('sha256').update(rules.trim()).digest('hex').slice(0, 16) : '',
+    strictness === 'medium' ? '' : strictness,
+  ];
+  return parts.filter(Boolean).join(':');
 }

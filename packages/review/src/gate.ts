@@ -1,4 +1,5 @@
 import type { DiffFile } from './diff';
+import { matchesAny } from './glob';
 
 /**
  * Decides, before any model call, which changed files are worth reviewing.
@@ -19,6 +20,7 @@ const IGNORED: { pattern: RegExp; reason: string }[] = [
   { pattern: /(\.min\.(js|css)|\.map)$/, reason: 'minified or source map' },
   { pattern: /(\.snap$|(^|\/)__snapshots__\/)/, reason: 'snapshot' },
   { pattern: /(^|\/)(generated|__generated__)\/|\.generated\./, reason: 'generated code' },
+  { pattern: /^\.verdictqa\//, reason: 'review rules' },
 ];
 
 export interface SkippedFile {
@@ -31,13 +33,16 @@ export interface GatedFiles {
   skipped: SkippedFile[];
 }
 
-export function gateFiles(files: DiffFile[]): GatedFiles {
+/** `ignorePaths` are the repo's own globs from its review settings. */
+export function gateFiles(files: DiffFile[], ignorePaths: string[] = []): GatedFiles {
   const kept: DiffFile[] = [];
   const skipped: SkippedFile[] = [];
   for (const file of files) {
     const ignored = IGNORED.find(({ pattern }) => pattern.test(file.path));
     if (ignored) skipped.push({ path: file.path, reason: ignored.reason });
-    else if (file.binary) skipped.push({ path: file.path, reason: 'binary' });
+    else if (matchesAny(file.path, ignorePaths)) {
+      skipped.push({ path: file.path, reason: 'ignored in the review settings' });
+    } else if (file.binary) skipped.push({ path: file.path, reason: 'binary' });
     else if (file.status === 'deleted') skipped.push({ path: file.path, reason: 'deleted' });
     else if (file.commentable.size === 0)
       skipped.push({ path: file.path, reason: 'no changed lines' });

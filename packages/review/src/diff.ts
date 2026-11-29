@@ -95,6 +95,9 @@ export function parseDiff(diff: string): DiffFile[] {
  * A short hash of a file's changes in the PR. Equal hashes on a later review
  * mean the file's diff did not change, so it needs no new model call.
  */
-export function diffHash(file: DiffFile): string {
-  return createHash('sha256').update(`${file.path}\n${file.numbered}`).digest('hex').slice(0, 16);
+export function diffHash(file: DiffFile, salt = ''): string {
+  // The salt stands for what the review was judged by (rules, strictness):
+  // when that changes, every file counts as changed. Empty keeps old hashes valid.
+  const input = `${file.path}\n${file.numbered}${salt ? `\n${salt}` : ''}`;
+  return createHash('sha256').update(input).digest('hex').slice(0, 16);
 }

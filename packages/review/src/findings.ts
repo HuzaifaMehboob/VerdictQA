@@ -43,8 +43,13 @@ export function parseReviewAnswer(answer: string): ReviewAnswer {
 
 /** At most this many inline comments per review; the rest go in the summary. */
 export const DEFAULT_MAX_INLINE = 10;
-/** Only these severities become inline comments; P2 is listed in the summary. */
-const INLINE_SEVERITIES: Severity[] = ['P0', 'P1'];
+export type Strictness = 'low' | 'medium' | 'high';
+/** Which severities become inline comments; the others are listed in the summary. */
+const INLINE_SEVERITIES: Record<Strictness, Severity[]> = {
+  low: ['P0'],
+  medium: ['P0', 'P1'],
+  high: ['P0', 'P1', 'P2'],
+};
 
 export interface PlacedFindings {
   /** P0 and P1 on a line of the diff, most severe first, up to the cap: inline comments. */
@@ -58,12 +63,14 @@ const rank = (finding: Finding) => SEVERITIES.indexOf(finding.severity);
 /**
  * Decides where each finding is posted. GitHub accepts an inline comment only
  * on a new-side line inside the diff's hunks, and a review with ten comments
- * is already a lot to read, so P2 and anything over the cap goes in the summary.
+ * is already a lot to read, so the severities below the repo's strictness and
+ * anything over the cap go in the summary.
  */
 export function placeFindings(
   findings: Finding[],
   files: DiffFile[],
   maxInline = DEFAULT_MAX_INLINE,
+  strictness: Strictness = 'medium',
 ): PlacedFindings {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const sorted = [...findings].sort((a, b) => rank(a) - rank(b));
@@ -72,7 +79,7 @@ export function placeFindings(
   for (const finding of sorted) {
     const fits =
       inline.length < maxInline &&
-      INLINE_SEVERITIES.includes(finding.severity) &&
+      INLINE_SEVERITIES[strictness].includes(finding.severity) &&
       byPath.get(finding.path)?.commentable.has(finding.line);
     (fits ? inline : general).push(finding);
   }
