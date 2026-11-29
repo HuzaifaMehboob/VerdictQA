@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getTicket, JiraError, normalizeIssueKey } from '../src/jira';
+import { findIssueKey, getTicket, JiraError, normalizeIssueKey } from '../src/jira';
 import issue from './fixtures/issue-PD-1.json';
 
 const config = {
@@ -93,5 +93,26 @@ describe('normalizeIssueKey', () => {
 
   it.each(['PD', 'PD-', 'PD-0', '1PD-1', 'PD-1/../x', 'PD 1'])('rejects %s', (key) => {
     expect(() => normalizeIssueKey(key)).toThrow(/not a Jira issue key/);
+  });
+});
+
+describe('findIssueKey', () => {
+  it('finds the key in a branch name', () => {
+    expect(findIssueKey('feature/PD-12-add-item')).toBe('PD-12');
+  });
+
+  it('finds the key in a PR title', () => {
+    expect(findIssueKey('PD-12: Add item')).toBe('PD-12');
+  });
+
+  it('uses the first text that has a key, so the branch wins over the title', () => {
+    expect(findIssueKey('feature/PD-7-delete', 'PD-12: Add item')).toBe('PD-7');
+    expect(findIssueKey('feature/add-item', 'PD-12: Add item')).toBe('PD-12');
+  });
+
+  it('returns undefined when there is no key', () => {
+    expect(findIssueKey('feature/add-item', 'Add item')).toBeUndefined();
+    expect(findIssueKey(undefined, '')).toBeUndefined();
+    expect(findIssueKey('pd-12-lowercase')).toBeUndefined();
   });
 });

@@ -3,8 +3,31 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "HTTP API for the QA agent (coming in a later sprint)",
+  "description": "HTTP API for the QA agent: receives GitHub webhooks",
   "scripts": {
-    "hello": "node -e \"console.log('hello from @qa/api')\""
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "smee": "tsx src/smee.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-fastify": "^12.6.3",
+    "@octokit/webhooks": "^14.2.0",
+    "@qa/engine": "*",
+    "fastify": "^5.12.8",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "smee-client": "^5.0.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   }
 }

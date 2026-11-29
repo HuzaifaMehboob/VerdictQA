@@ -19,3 +19,6 @@ playwright-report/
 
 # qa run output
 runs/
+
+# GitHub App private keys
+*.pem
