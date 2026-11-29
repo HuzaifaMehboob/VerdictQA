@@ -2,6 +2,26 @@
 
 What changed each week, and what was verified.
 
+## Week 7 · Save results and report to Jira (QA-16, QA-17)
+
+**Done when:** "the same run shows in the database and as a comment on the Jira
+ticket." Met: run `20261129-091449-6f08` (PR #8, PD-2) is `runs` row 1 with 4
+results and 5 artifacts, and the comment on PD-2 reads "QA run on PR #8: 3/4
+criteria passed", with AC4 as a real bug.
+
+- **Database (QA-17):** `packages/db` uses Drizzle with `better-sqlite3` and `drizzle-kit` migrations (`db:generate`, `db:migrate`). Tables: `repos`, `jobs` (moved from week 6, now linked to repos), `runs`, `results`, `artifacts`. Opening the database applies migrations, and a week 6 database is moved over automatically (its 3 jobs were kept).
+- **Saving runs:** the worker creates a `runs` row when tests start. At the end it adds one `results` row per criterion (with the criterion's own text) and one `artifacts` row per screenshot or trace. A crash marks the run crashed.
+- **Jira (QA-16):** `addJiraComment` in the engine, with ADF built by the worker: pass count, PR link, failing criteria with reasons, and the tested URL and commit. Errors are logged and the PR comment still goes out.
+- **Real Jira at last:** the `PD` project now has PD-1 to PD-5 (created from `docs/jira-tickets.md`), so week 1's "Done when" (`qa ticket PD-1` from Jira) is finally met. The criteria from Jira hash the same as the saved specs, so runs from Jira reuse them with no AI calls. The worker now reads tickets from Jira (`QA_TICKETS_FILE` removed).
+
+### Verified (PRs through the full flow)
+
+| PR        | Case                                                      | Database                                                     | Jira                                                                     |
+| --------- | --------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| #8 (PD-2) | Vercel preview, planted bug                               | run 1: 3/4 passed, AC4 `real_bug`, 5 artifacts, 1 model call | PD-2: "3/4 criteria passed" + AC4 real bug + PR link                     |
+| #5 (PD-1) | No preview (Vercel CANCELED the empty commit), so staging | run 2: 4/4 passed, 4 artifacts, 0 calls                      | PD-1: "4/4 criteria passed"                                              |
+| #9        | No Jira key                                               | job done, no run (correct)                                   | none (correct); the PR got "No Jira ticket found". PR closed afterwards. |
+
 ## Week 6 · Test a real PR end to end (QA-12, QA-14, QA-15)
 
 **Done when:** "you label a PR and the results comment appears without you

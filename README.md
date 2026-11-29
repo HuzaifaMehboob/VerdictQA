@@ -8,7 +8,7 @@ An agent that reads Jira tickets and tests a web app against their acceptance cr
 | ----------------- | ----------------------------------------------------------- |
 | `packages/engine` | Test engine and the `qa` command line (Jira reader for now) |
 | `packages/shared` | Config schema (Zod) and loader shared by every package      |
-| `packages/db`     | Database layer (later sprint)                               |
+| `packages/db`     | Drizzle + SQLite schema, migrations, job and run storage    |
 | `apps/api`        | NestJS API: receives GitHub webhooks for labelled PRs       |
 | `apps/web`        | Dashboard (later sprint)                                    |
 | `apps/demo`       | Tiny static demo app the agent tests, deployed on Vercel    |
@@ -153,6 +153,13 @@ add a job too. The worker takes jobs one at a time:
 
 A crashed job is retried up to 2 more times, then marked failed, with a comment.
 
+Every run is **saved in the database**: a `runs` row (PR, ticket, commit, URL,
+status, usage, start and finish times), one `results` row per criterion
+(criterion text, status, verdict, reason) and one `artifacts` row per
+screenshot or trace. After the PR comment, the worker posts a **summary on the
+Jira ticket**: "QA run on PR #12: 3/4 criteria passed", the failing criteria
+and a link to the PR. Jira errors are logged and never stop the PR comment.
+
 ```sh
 npm run dev -w apps/api      # API on http://localhost:3000 (GET /health, POST /webhooks/github)
 npm run smee -w apps/api     # forwards GitHub's webhooks from smee.io to localhost
@@ -171,6 +178,21 @@ npm run worker -w apps/api   # runs queued jobs
 3. Repository permissions: Pull requests _read and write_; Contents and Deployments _read-only_. Subscribe to **Pull request** and **Deployment status**.
 4. Create it, generate a private key (keep it outside the repo), and **install it on the repo only** (_Only select repositories_).
 5. Create the label: `gh label create ready-for-qa`.
+
+## Database (`packages/db`)
+
+Drizzle ORM on SQLite (`better-sqlite3`), in `data/qa.db` by default
+(`QA_DB_PATH` changes it). Tables: `repos`, `jobs`, `runs`, `results`,
+`artifacts`.
+
+```sh
+npm run db:generate -w packages/db   # write a migration after changing src/schema.ts
+npm run db:migrate -w packages/db    # apply pending migrations
+```
+
+Opening the database (API, worker) applies pending migrations too. A database
+from week 6, with its plain `jobs` table, is moved into the new schema
+automatically the first time.
 
 ## Scripts
 
