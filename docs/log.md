@@ -2,6 +2,33 @@
 
 What changed each week, and what was verified.
 
+## Week 15 · Review rules and settings
+
+**Done when:** "a rule in `rules.md` changes what gets flagged, without a code
+change". Met, live: a one-line rule made the reviewer flag a `parseInt` call
+the verifier had dropped as too minor the week before.
+
+- **Settings per repo** (shared schema, so `qa.config.yaml`, the API, the worker and the dashboard form validate them alike):
+  - `review.enabled`, `onPush`, `strictness` (low, medium or high: which severities go inline);
+  - `maxInline`, `ignorePaths` (globs, like .gitignore), and `monthlyCalls`.
+  - Every field has a default, so older configs and saved settings still parse.
+- **Team rules:** the worker reads `.verdictqa/rules.md` at the PR's head commit through the GitHub API, before deciding what changed. The reviewer and the verifier both get the rules, so a rule can ask for convention findings. The rules (and the strictness) are folded into each file's hash, so changing them makes the next review cover the whole PR. Changes to the rules file itself are not reviewed.
+- **Monthly budget:** review calls this calendar month are counted per repo. Past the budget, an explicit request gets a short review saying why, and a push stays quiet. A review never spends more than what is left.
+- **Dashboard:** a **Reviews** page (newest first, findings by severity, confidence, calls and cost, a link to the GitHub review) and a **Code review** section on the Settings page. `GET /reviews` only shows repos the user can reach.
+
+### Verified
+
+| Check                                                                       | Result                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR #18: pushed `.verdictqa/rules.md` ("`parseInt` without a radix is a P1") | The push queued a review (label on); new rules meant the file counted as changed. **New P1 "parseInt without radix (team rule)"** on line 51 with the suggestion `parseInt(text, 10)`. The 13 earlier findings were not repeated, and the rules file was skipped. 2 calls, ~$0.028 |
+| Tests                                                                       | 286 pass (18 new or changed: globs, strictness, rules, salt, budget, settings, list)                                                                                                                                                                                               |
+| `next build`                                                                | `/reviews` builds                                                                                                                                                                                                                                                                  |
+
+### Notes
+
+- Rules are read through the API (not the checkout) because they decide which files count as changed, and that happens before any checkout.
+- Python heredoc edits turned some `\n` escapes in template literals into real line breaks. The strings are the same; future edits use the Edit tool for such lines.
+
 ## Week 14 · Review signal quality
 
 **Done when:** "re-pushing an unchanged PR costs no model calls" and "a noisy
