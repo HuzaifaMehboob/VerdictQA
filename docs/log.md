@@ -2,6 +2,24 @@
 
 What changed each week, and what was verified.
 
+## Week 9 · Start the dashboard (QA-21, QA-22)
+
+**Done when:** "you log in with GitHub and switch on the demo repo from the
+dashboard." Met: the API logged `HuzaifaMehboob logged in (1 installation(s))`,
+and after switching on the Repos page, `HuzaifaMehboob/VerdictQA` is
+`enabled: 1` in the database.
+
+- **App shell:** Next.js 16 (App Router) in `apps/web` with Tailwind 4, shadcn/ui (button, switch, table, skeleton) and TanStack Query. It has a sidebar (Repos, Runs, Settings) and proxies `/api/*` to the NestJS API, so the cookie and the OAuth callback share one origin.
+- **Login (QA-21):** Arctic with the GitHub App's OAuth, and a state cookie against CSRF. Access needs at least one installation of the App (`/user/installations`). The session is an httpOnly SameSite=Lax cookie; the database stores the token's SHA-256 and the GitHub token AES-256-GCM-encrypted.
+- **Protected API:** `SessionGuard` on `/auth/me` and `/repos`. `/health`, `/webhooks/github`, `/artifacts` and the login routes stay public. 401 in the dashboard means a redirect to `/login`.
+- **Repos (QA-22):** `GET /repos` lists repos from the user's installations with their switch, and `PATCH /repos/:owner/:name` switches one the user can reach. The page has a switch per repo (optimistic), an Install App button, and loading, empty and error states. The worker skips jobs for disabled repos. New repos start switched off.
+
+### Notes
+
+- Changing the `repos.enabled` column default makes drizzle-kit rebuild the table, which fails inside a migration transaction while `jobs` and `runs` reference it. So the default stays in the database and `upsertRepo` inserts new repos switched off.
+- `shadcn add` installed an unrelated npm package named `cn` and imported from it. It was removed, and the components use `@/lib/utils`.
+- Not done: trying it with a second GitHub account (Session 5).
+
 ## Week 8 · Make it safe (QA-18, QA-19, QA-20)
 
 **Done when:** "a run on a production URL is refused unless smoke mode is on,

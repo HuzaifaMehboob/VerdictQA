@@ -6,3 +6,5 @@ package-lock.json
 claude.md
 CLAUDE.md
 project-plan-files/
+.next/
+next-env.d.ts

@@ -10,7 +10,7 @@ An agent that reads Jira tickets and tests a web app against their acceptance cr
 | `packages/shared` | Config schema (Zod) and loader shared by every package      |
 | `packages/db`     | Drizzle + SQLite schema, migrations, job and run storage    |
 | `apps/api`        | NestJS API: receives GitHub webhooks for labelled PRs       |
-| `apps/web`        | Dashboard (later sprint)                                    |
+| `apps/web`        | Next.js dashboard: GitHub login, repo on/off switches       |
 | `apps/demo`       | Tiny static demo app the agent tests, deployed on Vercel    |
 | `docs/`           | Jira tickets for the demo app, notes                        |
 
@@ -193,6 +193,20 @@ npm run worker -w apps/api   # runs queued jobs
 3. Repository permissions: Pull requests _read and write_; Contents and Deployments _read-only_. Subscribe to **Pull request** and **Deployment status**.
 4. Create it, generate a private key (keep it outside the repo), and **install it on the repo only** (_Only select repositories_).
 5. Create the label: `gh label create ready-for-qa`.
+
+## Dashboard (`apps/web`)
+
+Log in with GitHub and switch repos on or off.
+
+```sh
+npm run dev -w apps/api   # API on :3000
+npm run dev -w apps/web   # dashboard on http://localhost:3001 (proxies /api/* to the API)
+```
+
+- **Login:** uses the GitHub App's OAuth flow (Arctic). Only users with access to an installation of the App get a session. Setup: add `<WEB_URL>/api/auth/github/callback` as the App's **Redirect URI**, generate a **client secret** (App → Credentials → Client secrets), and set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ENCRYPTION_KEY` in `.env`. `GITHUB_APP_SLUG` enables the "Install App" button.
+- **Sessions:** an httpOnly, SameSite=Lax cookie holding a random token. The database stores only its SHA-256 hash, plus the user's GitHub token encrypted. When GitHub stops accepting the token, the session ends.
+- **Protected API:** every dashboard route needs a session. `/health`, `/webhooks/github`, `/artifacts` and the login routes are public. Any 401 sends the dashboard to `/login`.
+- **Repos:** the page lists every repo the logged-in user can reach through the App, with a switch. **Repos start switched off** (from week 9 on), and the worker skips jobs for repos that are off.
 
 ## Safety: screenshots, secrets and logs
 

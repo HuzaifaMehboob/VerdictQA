@@ -11,6 +11,9 @@ import {
   MAX_ATTEMPTS,
   openDb,
   RunStore,
+  SessionStore,
+  setRepoEnabled,
+  findRepos,
   type Db,
 } from '../src/index';
 
@@ -37,7 +40,15 @@ describe('openDb', () => {
       )
       .all()
       .map((row) => (row as { name: string }).name);
-    expect(tables).toEqual(['artifacts', 'credentials', 'jobs', 'repos', 'results', 'runs']);
+    expect(tables).toEqual([
+      'artifacts',
+      'credentials',
+      'jobs',
+      'repos',
+      'results',
+      'runs',
+      'sessions',
+    ]);
   });
 
   it('creates the database file and migrates it once (reopening is fine)', () => {
@@ -66,7 +77,14 @@ describe('JobStore', () => {
       attempts: 0,
     });
     expect(store.add(job(2)).ticket).toBeUndefined();
-    expect(findRepo(db, repo)).toMatchObject({ installationId: 4242, enabled: true });
+    // New repos start switched off until someone turns them on in the dashboard.
+    expect(findRepo(db, repo)).toMatchObject({ installationId: 4242, enabled: false });
+    expect(store.get(1)!.repoEnabled).toBe(false);
+    setRepoEnabled(db, repo, 4242, true);
+    expect(store.get(1)!.repoEnabled).toBe(true);
+    // A later webhook updates the installation but never switches the repo back off.
+    store.add({ ...job(3, 'PD-3'), installationId: 999 });
+    expect(findRepo(db, repo)).toMatchObject({ installationId: 999, enabled: true });
   });
 
   it('hands out the oldest queued job first, one at a time', () => {
@@ -246,5 +264,51 @@ describe('CredentialStore', () => {
     expect(() => new CredentialStore(db, randomBytes(32)).get('JIRA_API_TOKEN')).toThrow(
       /ENCRYPTION_KEY is not the key/,
     );
+  });
+});
+
+describe('SessionStore', () => {
+  const key = randomBytes(32);
+  const user = { githubUserId: 42, login: 'octo', avatarUrl: 'https://avatars/x' };
+
+  it('returns a cookie token, stores only its hash, and the GitHub token encrypted', () => {
+    const store = new SessionStore(db, key);
+    const token = store.create(user, 'ghu_usertoken123');
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const raw = db.$client
+      .prepare('SELECT token_hash, encrypted_github_token FROM sessions')
+      .get() as {
+      token_hash: string;
+      encrypted_github_token: string;
+    };
+    expect(raw.token_hash).not.toBe(token);
+    expect(raw.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(raw.encrypted_github_token).not.toContain('ghu_usertoken123');
+
+    expect(store.get(token)).toMatchObject({ ...user, githubToken: 'ghu_usertoken123' });
+  });
+
+  it('rejects unknown, missing, expired and deleted sessions', () => {
+    const store = new SessionStore(db, key);
+    const token = store.create(user, 't', new Date('2027-01-01T00:00:00Z'));
+    expect(store.get(undefined)).toBeUndefined();
+    expect(store.get('not-a-token')).toBeUndefined();
+    expect(store.get(token, new Date('2027-01-07T23:00:00Z'))).toBeDefined();
+    expect(store.get(token, new Date('2027-01-08T00:00:01Z'))).toBeUndefined();
+
+    const fresh = store.create(user, 't');
+    store.delete(fresh);
+    expect(store.get(fresh)).toBeUndefined();
+  });
+});
+
+describe('findRepos', () => {
+  it('returns the stored repos by name', () => {
+    setRepoEnabled(db, 'o/a', 1, true);
+    const found = findRepos(db, ['o/a', 'o/missing']);
+    expect([...found.keys()]).toEqual(['o/a']);
+    expect(found.get('o/a')!.enabled).toBe(true);
+    expect(findRepos(db, []).size).toBe(0);
   });
 });

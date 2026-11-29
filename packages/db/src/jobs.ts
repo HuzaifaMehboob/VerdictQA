@@ -24,6 +24,8 @@ export interface NewJob {
 
 export interface Job extends NewJob {
   id: number;
+  /** Whether the agent is switched on for the job's repo; the worker skips it otherwise. */
+  repoEnabled: boolean;
   status: JobStatus;
   /** How many times the worker has started this job. */
   attempts: number;
@@ -54,7 +56,12 @@ export class JobStore {
 
   get(id: number): Job | undefined {
     const row = this.db
-      .select({ job: jobs, repo: repos.name, installationId: repos.installationId })
+      .select({
+        job: jobs,
+        repo: repos.name,
+        installationId: repos.installationId,
+        repoEnabled: repos.enabled,
+      })
       .from(jobs)
       .innerJoin(repos, eq(jobs.repoId, repos.id))
       .where(eq(jobs.id, id))
@@ -65,6 +72,7 @@ export class JobStore {
       id: job.id,
       repo: row.repo,
       installationId: row.installationId,
+      repoEnabled: row.repoEnabled,
       pr: job.pr,
       sha: job.sha,
       ...(job.ticket !== null && { ticket: job.ticket }),

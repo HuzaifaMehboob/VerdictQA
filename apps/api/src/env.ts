@@ -14,6 +14,20 @@ export interface ApiEnv {
   dbPath: string;
   /** Run folders (screenshots, results) the worker writes and GET /artifacts serves. */
   artifactsDir: string;
+  /** GitHub login for the dashboard; missing when GITHUB_CLIENT_ID is not set. */
+  dashboard?: DashboardEnv;
+}
+
+export interface DashboardEnv {
+  /** The GitHub App's OAuth client id and secret. */
+  clientId: string;
+  clientSecret: string;
+  /** Where the dashboard runs; login and logout redirect there. */
+  webUrl: string;
+  /** For the "Install App" link: https://github.com/apps/<slug>/installations/new */
+  appSlug?: string;
+  /** Encrypts the users' GitHub tokens in the sessions table. */
+  encryptionKey: Buffer;
 }
 
 export interface WorkerEnv {
@@ -42,6 +56,10 @@ const apiSchema = z.object({
   GITHUB_WEBHOOK_SECRET: required,
   QA_DB_PATH: optional,
   QA_ARTIFACTS_DIR: optional,
+  GITHUB_CLIENT_ID: optional,
+  GITHUB_CLIENT_SECRET: optional,
+  GITHUB_APP_SLUG: optional,
+  WEB_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3001'),
 });
 
 const workerSchema = z
@@ -88,6 +106,20 @@ export function parseApiEnv(env: NodeJS.ProcessEnv, root: string): ApiEnv {
     webhookSecret: data.GITHUB_WEBHOOK_SECRET,
     dbPath: dbPathFor(root, data.QA_DB_PATH),
     artifactsDir: artifactsDirFor(root, data.QA_ARTIFACTS_DIR),
+    ...(data.GITHUB_CLIENT_ID && { dashboard: dashboardEnv(data, env) }),
+  };
+}
+
+function dashboardEnv(data: z.output<typeof apiSchema>, env: NodeJS.ProcessEnv): DashboardEnv {
+  if (!data.GITHUB_CLIENT_SECRET) {
+    throw new Error('GITHUB_CLIENT_SECRET is needed with GITHUB_CLIENT_ID (dashboard login).');
+  }
+  return {
+    clientId: data.GITHUB_CLIENT_ID!,
+    clientSecret: data.GITHUB_CLIENT_SECRET,
+    webUrl: data.WEB_URL.replace(/\/+$/, ''),
+    ...(data.GITHUB_APP_SLUG && { appSlug: data.GITHUB_APP_SLUG }),
+    encryptionKey: encryptionKeyFrom(env),
   };
 }
 

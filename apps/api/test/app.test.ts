@@ -46,7 +46,7 @@ describe('API', () => {
     });
 
   beforeAll(async () => {
-    store = new JobStore(openDb(':memory:'));
+    const db = openDb(':memory:');
     artifactsDir = mkdtempSync(path.join(tmpdir(), 'qa-artifacts-'));
     const runFolder = path.join(artifactsDir, RUN_ID, 'artifacts', 'pd2-ac4');
     mkdirSync(runFolder, { recursive: true });
@@ -56,9 +56,10 @@ describe('API', () => {
       parseApiEnv({ GITHUB_WEBHOOK_SECRET: secret, QA_ARTIFACTS_DIR: artifactsDir }, '/repo'),
       {
         logger: false,
-        store,
+        db,
       },
     );
+    store = app.get(JobStore);
     enqueue = vi.spyOn(app.get(RunQueue), 'enqueue');
   });
   beforeEach(() => {
