@@ -1,0 +1,36 @@
+import 'reflect-metadata';
+import { Module, type DynamicModule, type LoggerService, type LogLevel } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { API_ENV, type ApiEnv } from './env';
+import { GithubWebhooksController } from './github/webhooks.controller';
+import { RunQueue } from './github/run-queue.service';
+import { HealthController } from './health.controller';
+
+@Module({})
+export class AppModule {
+  static register(env: ApiEnv): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [HealthController, GithubWebhooksController],
+      providers: [{ provide: API_ENV, useValue: env }, RunQueue],
+    };
+  }
+}
+
+/**
+ * Builds the API on Fastify. `rawBody` keeps the exact request bytes, which
+ * the webhook signature check needs.
+ */
+export async function createApp(
+  env: ApiEnv,
+  options: { logger?: LoggerService | LogLevel[] | false } = {},
+): Promise<NestFastifyApplication> {
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule.register(env),
+    new FastifyAdapter(),
+    { rawBody: true, logger: options.logger },
+  );
+  await app.init();
+  return app;
+}

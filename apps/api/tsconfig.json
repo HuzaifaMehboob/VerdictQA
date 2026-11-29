@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // NestJS decorators. tsx and Vitest compile with esbuild, which does not emit
+    // decorator metadata, so constructor dependencies are named with @Inject(...).
+    "experimentalDecorators": true
+  },
+  "include": ["src", "test"]
+}

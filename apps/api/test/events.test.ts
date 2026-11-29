@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { decideEvent, READY_LABEL } from '../src/github/events';
+
+/** A pull_request payload with only the fields the decision reads. */
+const pullRequest = ({
+  action = 'labeled',
+  label = READY_LABEL,
+  labels = [READY_LABEL],
+  branch = 'feature/PD-12-add-item',
+  title = 'Add item',
+}: {
+  action?: string;
+  label?: string;
+  labels?: string[];
+  branch?: string;
+  title?: string;
+} = {}) => ({
+  action,
+  label: { name: label },
+  repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
+  pull_request: {
+    number: 7,
+    title,
+    head: { ref: branch, sha: 'abc123def456' },
+    labels: labels.map((name) => ({ name })),
+  },
+});
+
+describe('decideEvent', () => {
+  it('queues a run when the PR is labelled ready-for-qa', () => {
+    expect(decideEvent('pull_request', pullRequest())).toEqual({
+      kind: 'queue',
+      run: {
+        ticket: 'PD-12',
+        repo: 'HuzaifaMehboob/VerdictQA',
+        pr: 7,
+        sha: 'abc123def456',
+        trigger: 'labeled',
+      },
+    });
+  });
+
+  it('ignores other labels', () => {
+    expect(decideEvent('pull_request', pullRequest({ label: 'bug' }))).toEqual({
+      kind: 'ignore',
+      reason: 'label "bug" is not ready-for-qa',
+    });
+  });
+
+  it('queues on new commits only while the PR has the label', () => {
+    const labelled = decideEvent('pull_request', pullRequest({ action: 'synchronize' }));
+    expect(labelled).toMatchObject({ kind: 'queue', run: { trigger: 'synchronize' } });
+
+    const unlabelled = decideEvent(
+      'pull_request',
+      pullRequest({ action: 'synchronize', labels: ['bug'] }),
+    );
+    expect(unlabelled).toMatchObject({ kind: 'ignore' });
+  });
+
+  it('takes the key from the title when the branch has none', () => {
+    const decision = decideEvent(
+      'pull_request',
+      pullRequest({ branch: 'feature/add-item', title: 'PD-3: Empty state' }),
+    );
+    expect(decision).toMatchObject({ kind: 'queue', run: { ticket: 'PD-3' } });
+  });
+
+  it('reports a labelled PR with no Jira key', () => {
+    expect(
+      decideEvent('pull_request', pullRequest({ branch: 'feature/add-item', title: 'Add item' })),
+    ).toEqual({
+      kind: 'no-ticket',
+      repo: 'HuzaifaMehboob/VerdictQA',
+      pr: 7,
+      sha: 'abc123def456',
+      branch: 'feature/add-item',
+      title: 'Add item',
+    });
+  });
+
+  it('ignores other actions, other events and odd payloads', () => {
+    expect(decideEvent('pull_request', pullRequest({ action: 'opened' }))).toMatchObject({
+      kind: 'ignore',
+      reason: 'pull_request.opened is not handled',
+    });
+    expect(decideEvent('push', {})).toMatchObject({ kind: 'ignore' });
+    expect(decideEvent('ping', {})).toEqual({ kind: 'ignore', reason: 'ping' });
+    expect(decideEvent('pull_request', { action: 'labeled' })).toMatchObject({
+      kind: 'ignore',
+      reason: 'unexpected pull_request payload',
+    });
+  });
+});
