@@ -167,8 +167,11 @@ export const reviews = sqliteTable('reviews', {
     .notNull()
     .references(() => repos.id),
   pr: integer('pr').notNull(),
-  /** What asked for it: the label, an `@verdictqa review` comment, or a push to a labelled PR. */
-  trigger: text('trigger', { enum: ['label', 'comment', 'push'] }).notNull(),
+  /**
+   * What asked for it: the label, an `@verdictqa review` comment, a push to a
+   * labelled PR, or the PR closing ('closed' records feedback, posts nothing).
+   */
+  trigger: text('trigger', { enum: ['label', 'comment', 'push', 'closed'] }).notNull(),
   status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
     .notNull()
     .default('queued'),
@@ -209,6 +212,15 @@ export const findings = sqliteTable('findings', {
   body: text('body').notNull(),
   /** A replacement for the commented line, posted as a GitHub suggestion. */
   suggestion: text('suggestion'),
+  /** The finding's type from a fixed list (e.g. missing-await), for team feedback. */
+  kind: text('kind'),
+  /** The inline comment on GitHub, for reading its reactions. */
+  commentId: integer('comment_id'),
+  /** 👍 and 👎 reactions on the comment, last read from GitHub. */
+  thumbsUp: integer('thumbs_up').notNull().default(0),
+  thumbsDown: integer('thumbs_down').notNull().default(0),
+  /** Whether a later commit of the PR changed the finding's file (set when the PR closes). */
+  addressed: integer('addressed', { mode: 'boolean' }),
   /** Posted as an inline comment on its line; otherwise listed in the summary. */
   inline: integer('inline', { mode: 'boolean' }).notNull(),
   ...timestamps,

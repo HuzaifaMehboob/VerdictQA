@@ -144,6 +144,64 @@ describe('ReviewStore', () => {
     expect(store.list({ repos: [] }).total).toBe(0);
   });
 
+  describe('team feedback (week 16)', () => {
+    const finished = (pr: number, kind: string, line: number) => {
+      const { id } = store.add({ ...review, pr });
+      store.takeNext();
+      store.finish(id, {
+        headSha: `sha-${pr}`,
+        summary: '',
+        reviewUrl: 'u',
+        fileHashes: {},
+        findings: [
+          { path: 'a.js', line, severity: 'P1', title: kind, body: 'b', kind, inline: true },
+        ],
+      });
+      return id;
+    };
+
+    it('links comments, reads reactions and turns off kinds with more 👎 than 👍', () => {
+      const first = finished(8, 'missing-await', 3);
+      const second = finished(9, 'off-by-one', 4);
+      finished(10, 'other', 5);
+      store.setCommentIds(first, [{ path: 'a.js', line: 3, commentId: 111 }]);
+      store.setCommentIds(second, [{ path: 'a.js', line: 4, commentId: 222 }]);
+
+      const targets = store.feedbackTargets(REPO);
+      expect(targets.map((t) => t.commentId)).toEqual([222, 111]);
+      expect(store.feedbackTargets(REPO, { pr: 8 }).map((t) => t.commentId)).toEqual([111]);
+
+      const [offByOne, missingAwait] = targets;
+      store.setReactions(missingAwait!.id, 0, 1);
+      store.setReactions(offByOne!.id, 2, 1);
+      expect(store.suppressedKinds(REPO)).toEqual(['missing-await']);
+      expect(store.suppressedKinds('someone/else')).toEqual([]);
+    });
+
+    it('never turns off "other"', () => {
+      const id = finished(8, 'other', 3);
+      store.setCommentIds(id, [{ path: 'a.js', line: 3, commentId: 1 }]);
+      store.setReactions(store.feedbackTargets(REPO)[0]!.id, 0, 5);
+      expect(store.suppressedKinds(REPO)).toEqual([]);
+    });
+
+    it('records which findings were addressed, and hides closed rows from the list', () => {
+      finished(8, 'missing-await', 3);
+      const [found] = store.findingsAt(REPO, 8);
+      expect(found).toMatchObject({ path: 'a.js', headSha: 'sha-8' });
+      store.setAddressed(found!.id, true);
+      store.add({ ...review, trigger: 'closed' });
+      const page = store.list({ repos: [REPO] });
+      expect(page.total).toBe(1);
+      expect(page.reviews[0]!.findings[0]).toMatchObject({
+        kind: 'missing-await',
+        addressed: true,
+        thumbsUp: 0,
+        thumbsDown: 0,
+      });
+    });
+  });
+
   it(`retries a crash until ${MAX_ATTEMPTS} attempts, then fails`, () => {
     const { id } = store.add(review);
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {

@@ -7,6 +7,7 @@ export { findRepo, findRepos, setRepoEnabled, upsertRepo } from './repos';
 export { RepoSettingsStore } from './repo-settings';
 export { ReviewStore } from './reviews';
 export type {
+  FeedbackTarget,
   FindingInput,
   FinishReviewInput,
   NewReview,
