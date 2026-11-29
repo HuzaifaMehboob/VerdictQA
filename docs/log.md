@@ -2,6 +2,40 @@
 
 What changed each week, and what was verified.
 
+## Week 11 · Package it (QA-26), part 1: Docker and MCP
+
+**Done when:** "going from a fresh machine to the first tested PR takes about
+10 minutes." Not measured yet: that's the fresh install test (Session 5).
+Packaging works: the whole flow ran in Docker on an empty volume.
+
+- **Dockerfile:** two stages on the official Playwright image (`v1.65.1-noble`, browsers matching `@playwright/test`). The build stage runs `npm ci` (with build tools, because `better-sqlite3` has no prebuilt binary for the image's Node 26) and builds the dashboard. The run stage adds Claude Code and runs as `pwuser`. One image starts as `api`, `worker`, `web`, `smee` or `mcp` (`docker/entrypoint.sh`).
+- **docker-compose.yml:** `api`, `worker` and `web`, plus `smee` behind a profile. One `data` volume holds SQLite, screenshots and the Claude Code login (`CLAUDE_CONFIG_DIR`). The worker waits for the API's health check, so migrations run first. `.env` is read at runtime; the GitHub App key and `qa.config.yaml` are mounted read-only, never copied into the image (`.dockerignore`).
+- **Claude login:** `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (subscription), `ANTHROPIC_API_KEY` (pay per use, wins when both are set), or a one-time `docker compose run --rm worker claude`.
+- **Small code changes:** `HOST` (the API listened on 127.0.0.1 only) and `SMEE_TARGET` (smee forwarded to localhost).
+- **MCP server:** `apps/api/src/mcp.ts` (stdio) with `list_runs`, `get_run` and `rerun`, registered in `.mcp.json`. It shares `run-views.ts` with the dashboard API, so both show runs the same way.
+
+### Verified
+
+| Check                                     | Result                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docker compose --profile smee up -d`     | api healthy (migrations on an empty volume), worker, web and smee up                                                                                   |
+| Dashboard in Docker                       | GitHub login, switched on `HuzaifaMehboob/VerdictQA`, `/api/*` proxied to the `api` container                                                          |
+| Claude in the worker container            | Subscription token works; no API key set                                                                                                               |
+| PR #8 relabelled, full flow in containers | Spec reused, **1 model call** (repair, Sonnet), AC4 `real_bug`, saved as run 1, comments on PR #8 and PD-2; the screenshot link opens (200, image/png) |
+| MCP over stdio (SDK client, `.mcp.json`)  | 3 tools; `list_runs` found the 3 PD-2 runs, `get_run 4` returned AC4 with screenshot and test code, unknown run → error                                |
+
+### Found along the way
+
+- The worker could not create `/app/runs`: `/app` itself belonged to root. The app user now owns it.
+- npm now skips install scripts unless they are allowed, so Claude Code is installed with `--allow-scripts=@anthropic-ai/claude-code`.
+- The first smee container stayed connected but forwarded nothing; a restart fixed it. Worth a line in the troubleshooting notes if it happens again.
+- The image is 5.3 GB (browsers, plus dev dependencies, because the apps run TypeScript through tsx). It can be slimmed later.
+
+### Still to do this week
+
+- Session 4: make the demo app and repo public (needs a go-ahead), and document the sample tickets.
+- Session 5: fresh install on a clean machine or VPS, timed.
+
 ## Week 10 · Finish the dashboard (QA-23, QA-24, QA-25)
 
 **Done when:** "someone else could manage repos, read results and change

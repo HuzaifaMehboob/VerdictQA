@@ -154,6 +154,7 @@ describe('parseApiEnv', () => {
     const root = path.resolve('/repo');
     expect(parseApiEnv({ GITHUB_WEBHOOK_SECRET: 's' }, root)).toEqual({
       port: 3000,
+      host: '127.0.0.1',
       root,
       webhookSecret: 's',
       dbPath: path.join(root, 'data', 'qa.db'),

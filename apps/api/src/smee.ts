@@ -8,7 +8,8 @@ import SmeeClient from 'smee-client';
 loadDotEnv(process.cwd());
 
 const port = Number(process.env.PORT ?? 3000);
-const target = `http://localhost:${port}/webhooks/github`;
+// SMEE_TARGET: where the API is, e.g. http://api:3000/webhooks/github in docker compose.
+const target = process.env.SMEE_TARGET?.trim() || `http://localhost:${port}/webhooks/github`;
 let source = process.env.SMEE_URL?.trim();
 
 if (!source) {

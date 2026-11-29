@@ -33,6 +33,39 @@ Create the API token at Atlassian account settings → Security → API tokens
 (<https://id.atlassian.com/manage-profile/security/api-tokens>). Both
 `qa.config.yaml` and `.env` are git-ignored.
 
+## Run with Docker
+
+One image runs the API, the worker and the dashboard. Needs Docker with
+Compose, a [GitHub App](#setting-up-the-github-app) and a Jira API token.
+
+```sh
+git clone https://github.com/HuzaifaMehboob/VerdictQA.git && cd VerdictQA
+cp qa.config.example.yaml qa.config.yaml   # Jira site, staging and production URLs
+cp .env.example .env                       # GitHub App, Jira token, ENCRYPTION_KEY, Claude login
+docker compose up -d --build               # dashboard on http://localhost:3001
+```
+
+- **Services:** `api` (webhooks and the dashboard API on :3000), `worker` (runs the tests in Chromium) and `web` (dashboard on :3001). They share one volume, `data`, which holds the SQLite database, screenshots and the Claude Code login. The API applies database migrations when it starts, and the worker waits for it.
+- **`.env`:** `GITHUB_PRIVATE_KEY_PATH` is the `.pem` file on your machine; compose mounts it into the worker. `qa.config.yaml` is mounted read-only.
+- **Claude Code login** (the worker calls `claude -p`). Choose one:
+  - `ANTHROPIC_API_KEY` in `.env`: pay per use, the simplest choice for a team;
+  - `CLAUDE_CODE_OAUTH_TOKEN` in `.env`, created with `claude setup-token` on a machine with a browser (needs a Pro, Max, Team or Enterprise plan; check Anthropic's terms for automated use). The API key wins when both are set;
+  - log in once inside the container: `docker compose run --rm worker claude`. The login is kept on the `data` volume.
+- **Webhooks without a public URL:** `docker compose --profile smee up -d` also starts the smee.io forwarder (`SMEE_URL` in `.env`).
+- **Store the Jira token encrypted:** `docker compose exec api npm run credentials -w apps/api -- set JIRA_API_TOKEN`, then remove it from `.env`.
+- **Logs:** `docker compose logs -f worker`.
+
+## MCP server (use VerdictQA from Claude Code)
+
+`apps/api/src/mcp.ts` is a small MCP server over stdio with three tools:
+`list_runs` (filter by repo, ticket and result), `get_run` (verdicts, reasons,
+screenshots, the generated test and usage) and `rerun`. This repo's
+[`.mcp.json`](.mcp.json) registers it, so Claude Code offers it when opened
+here. Ask, for example, "why did the last PD-2 run fail?".
+
+- **Docker:** point your MCP client at `docker compose exec -T api verdictqa mcp`.
+- **Access:** it reads the database directly, with the same access as whoever runs it on that machine (every repo, no GitHub login). Keep it local; never expose it over a network.
+
 ## Use
 
 ```sh
