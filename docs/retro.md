@@ -41,3 +41,45 @@ run the tests against the preview URL instead of localhost.
 - [ ] Record the 1–2 minute demo: ticket in Jira → `qa generate` → test files → `npx playwright test`
 - [ ] Plan sprint 2 on the GitHub Project board
 - [ ] Usage tracking (`usage.maxPerRun`) is planned for week 4. Each call's time and list-price cost are already logged.
+
+---
+
+# Sprint 2 retro (weeks 3–4: run and triage)
+
+## What shipped
+
+| Story | What                                                                   | Status |
+| ----- | ---------------------------------------------------------------------- | ------ |
+| QA-6  | `qa run`: Playwright from code, run folders, ✓ / ✗ per criterion       | Done   |
+| QA-7  | Reuse unchanged specs by criteria hash, `--regenerate`                 | Done   |
+| QA-8  | Triage with Sonnet (screenshot included) and one repair rerun          | Done   |
+| QA-9  | Usage per step, `usage.maxPerRun` call cap, `usage.json`               | Done   |
+| QA-10 | `qa run --ticket … --url …`: the whole flow, exit code 1 on a real bug | Done   |
+
+Also done: the demo app on Vercel, and testing protected previews with the
+bypass secret.
+
+## Keep
+
+**Checking every "done" against the real thing.** Each check ran against the
+real Vercel preview or production, not only unit tests. Doing that caught two
+bugs that unit tests alone had missed: the run folder could be missing in week
+3, and the usage cap threw away finished verdicts in week 4.
+
+## Change
+
+**Work out the infrastructure before the week that needs it.** Vercel's login
+on previews and Vercel not creating GitHub deployments only came up in the
+middle of week 3. Week 6 needs `deployment_status` events from GitHub, so
+check before then how Vercel will report preview URLs.
+
+## Velocity
+
+5 of 5 stories finished. **Points finished: __ / __** (fill in from the GitHub Project board).
+
+## Open items for sprint 3
+
+- [ ] Record the demo: `qa run` against the buggy preview shows the bug as a real bug
+- [ ] Create the Jira `PD` project and run from real Jira (the `--tickets` file is still in use)
+- [ ] Week 6: find out how to get preview URLs (Vercel posts commit statuses, not GitHub deployments)
+- [ ] Plan sprint 3 on the GitHub Project board (needs `gh auth refresh -s project`)
