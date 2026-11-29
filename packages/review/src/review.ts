@@ -173,6 +173,7 @@ export async function reviewDiff({
           files: reviewed,
           repoDir,
           rules,
+          suppressedKinds,
         })
       : { confirmed: found, rejected: [] };
   const allowed = verified.confirmed.filter((finding) => !suppressedKinds.includes(finding.kind));

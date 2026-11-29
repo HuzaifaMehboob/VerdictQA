@@ -314,7 +314,7 @@ describe('reviewOnce', () => {
       claude.mockClear();
       await reviewOnce(store, deps);
       expect(github.getReactions).toHaveBeenCalledWith(expect.anything(), 555);
-      expect(claude.mock.calls[0]![0].prompt).toContain('never report them: logic-error');
+      expect(claude.mock.calls[0]![0].prompt).toContain('another kind: logic-error');
       const review = github.createReview.mock.calls[1]![1];
       expect(review.comments).toEqual([]);
       expect(review.body).toContain('1 turned off by team feedback');

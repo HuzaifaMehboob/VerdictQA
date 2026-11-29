@@ -578,10 +578,33 @@ describe('team feedback and criteria (week 16)', () => {
       suppressedKinds: ['missing-await'],
     });
     expect(ask.mock.calls[0]![0].prompt).toContain(
-      'The team turned these kinds off for this repository; never report them: missing-await.',
+      'never report them, and do not report the same problem under another kind: missing-await.',
     );
     expect(result.inline.map((f) => f.kind)).toEqual(['off-by-one']);
     expect(result.suppressed).toBe(1);
+  });
+
+  it('asks the verifier to reject a turned-off problem under another label', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(reply([finding({ kind: 'error-handling', title: 'Result ignored' })]))
+      .mockResolvedValueOnce(
+        JSON.stringify({ verdicts: [{ index: 0, confirmed: false, reason: 'missing await' }] }),
+      );
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      suppressedKinds: ['missing-await'],
+    });
+    expect(ask.mock.calls[1]![0].prompt).toContain(
+      'Reject any finding that is really about one of them, whatever kind it is labelled.',
+    );
+    expect(result.inline).toEqual([]);
+    expect(result.rejected).toBe(1);
   });
 
   it('asks which acceptance criteria the diff touches, merging the parts', async () => {

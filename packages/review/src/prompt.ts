@@ -83,7 +83,7 @@ export function reviewPrompt({
     'Return "findings": [] when you find no real problem.',
     STRICTNESS_NOTE[strictness],
     suppressedKinds.length > 0 &&
-      `The team turned these kinds off for this repository; never report them: ${suppressedKinds.join(', ')}.`,
+      `The team turned these kinds off for this repository; never report them, and do not report the same problem under another kind: ${suppressedKinds.join(', ')}.`,
   ].filter(Boolean);
 
   return `Pull request: ${title}
