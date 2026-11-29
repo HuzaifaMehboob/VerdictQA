@@ -22,6 +22,13 @@
       "when": 1795956537533,
       "tag": "0002_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795964224385,
+      "tag": "0003_run-summary-and-repo-settings",
+      "breakpoints": true
     }
   ]
 }

@@ -2,10 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import { modelsSchema, smokeSchema, usageSchema, type RepoSettings } from './settings';
 
 export const CONFIG_FILE_NAME = 'qa.config.yaml';
-
-const modelName = z.string().trim().min(1, 'must be a model name, for example "claude-sonnet-5-5"');
 
 /**
  * Shape of `qa.config.yaml`. Secrets never live in this file; they come from
@@ -13,19 +12,8 @@ const modelName = z.string().trim().min(1, 'must be a model name, for example "c
  */
 export const configSchema = z
   .object({
-    models: z
-      .object({
-        parse: modelName,
-        plan: modelName,
-        repair: modelName,
-        summarize: modelName,
-      })
-      .strict(),
-    usage: z
-      .object({
-        maxPerRun: z.number().int().positive(),
-      })
-      .strict(),
+    models: modelsSchema,
+    usage: usageSchema,
     target: z
       .object({
         stagingUrl: z.url({ protocol: /^https?$/ }).optional(),
@@ -36,15 +24,7 @@ export const configSchema = z
       .strict()
       .default({ productionUrls: [], allowProduction: false }),
     /** Smoke mode (`qa run --smoke`): pages that are only opened and checked, never clicked or typed in. */
-    smoke: z
-      .object({
-        pages: z
-          .array(z.string().startsWith('/', 'must be a path such as "/" or "/items"'))
-          .min(1)
-          .default(['/']),
-      })
-      .strict()
-      .default({ pages: ['/'] }),
+    smoke: smokeSchema.default({ pages: ['/'] }),
     jira: z
       .object({
         baseUrl: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
@@ -117,6 +97,34 @@ export interface LoadConfigOptions {
 }
 
 /** Reads `qa.config.yaml`, validates it, and adds secrets from the environment. */
+/**
+ * The config a run of one repo uses: the repo's saved dashboard settings over
+ * qa.config.yaml. allowProduction always comes from the file.
+ */
+export function withRepoSettings(config: QaConfig, settings: RepoSettings | undefined): QaConfig {
+  if (!settings) return config;
+  return {
+    ...config,
+    models: settings.models,
+    usage: settings.usage,
+    target: { ...settings.target, allowProduction: config.target.allowProduction },
+    smoke: settings.smoke,
+  };
+}
+
+/** The repo-settings part of a config, to prefill the dashboard form. */
+export function repoSettingsFrom(config: QaConfig): RepoSettings {
+  return {
+    models: config.models,
+    usage: config.usage,
+    target: {
+      ...(config.target.stagingUrl && { stagingUrl: config.target.stagingUrl }),
+      productionUrls: config.target.productionUrls,
+    },
+    smoke: config.smoke,
+  };
+}
+
 export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
   const env = options.env ?? process.env;
   const cwd = options.cwd ?? process.cwd();

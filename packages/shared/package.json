@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Config schema and helpers shared by every QA agent package",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts"
   },
   "scripts": {
     "test": "vitest run",

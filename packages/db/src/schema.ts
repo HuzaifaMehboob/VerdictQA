@@ -68,6 +68,19 @@ export const runs = sqliteTable('runs', {
   usageCalls: integer('usage_calls'),
   usageTokens: integer('usage_tokens'),
   usageCostUsd: real('usage_cost_usd'),
+  /** Calls, tokens and cost per step (parse, plan, repair, summarize), as JSON. */
+  usageByStep: text('usage_by_step', { mode: 'json' }).$type<
+    Record<string, { calls: number; tokens: number; costUsd: number }>
+  >(),
+  /** Counts over the run's results, kept on the run so the runs list can filter on them. */
+  total: integer('total'),
+  passed: integer('passed'),
+  realBugs: integer('real_bugs'),
+  attention: integer('attention'),
+  /** passed, real_bug or attention once finished; crashed runs have status 'crashed'. */
+  outcome: text('outcome', { enum: ['passed', 'real_bug', 'attention'] }),
+  /** The spec file the run used (after any repair), for showing each criterion's test code. */
+  specSource: text('spec_source'),
   error: text('error'),
   startedAt: text('started_at').notNull(),
   finishedAt: text('finished_at'),
@@ -128,4 +141,17 @@ export const sessions = sqliteTable('sessions', {
   encryptedGithubToken: text('encrypted_github_token').notNull(),
   expiresAt: text('expires_at').notNull(),
   ...timestamps,
+});
+
+/** Dashboard settings per repo (QA-25), validated with repoSettingsSchema from @qa/shared. */
+export const repoSettings = sqliteTable('repo_settings', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  repoId: integer('repo_id')
+    .notNull()
+    .unique()
+    .references(() => repos.id, { onDelete: 'cascade' }),
+  settings: text('settings', { mode: 'json' }).notNull(),
+  updatedAt: text('updated_at').notNull(),
+  /** GitHub login of whoever saved them last. */
+  updatedBy: text('updated_by'),
 });
