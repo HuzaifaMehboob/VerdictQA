@@ -14,11 +14,12 @@ import { ProcessTimeoutError, runProcess, type ProcessResult, type ProcessRunner
  * images (e.g. a failure screenshot) next to the text. The call is stripped
  * down to a plain text generator: no tools, no MCP servers, no
  * settings/hooks/plugins, our own system prompt, no saved session, and it runs
- * in the temp folder so no project CLAUDE.md is picked up.
+ * in the temp folder so no project CLAUDE.md is picked up. The code reviewer
+ * is the one exception: it gets read-only tools and runs in the PR's checkout.
  */
 
 /** The engine step a call belongs to, for usage reporting. */
-export type UsageStep = 'parse' | 'plan' | 'repair' | 'summarize';
+export type UsageStep = 'parse' | 'plan' | 'repair' | 'summarize' | 'review';
 
 export interface AskClaudeRequest {
   model: string;
@@ -30,6 +31,13 @@ export interface AskClaudeRequest {
   step?: UsageStep;
   /** Short name for the log line, e.g. "parse PD-1". */
   label?: string;
+  /**
+   * Built-in Claude Code tools the call may use, e.g. ["Read", "Grep", "Glob"]
+   * for the code reviewer. None by default: a plain text generator.
+   */
+  tools?: string[];
+  /** Folder the call runs in (what the tools can read). Defaults to the temp folder. */
+  cwd?: string;
 }
 
 export interface TokenUsage {
@@ -92,7 +100,8 @@ const IMAGE_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
-export function claudeArgs(model: string, system: string): string[] {
+export function claudeArgs(model: string, system: string, tools: string[] = []): string[] {
+  const allowed = tools.length > 0 ? ['--allowedTools', tools.join(',')] : [];
   return [
     '-p',
     '--model',
@@ -103,7 +112,8 @@ export function claudeArgs(model: string, system: string): string[] {
     'stream-json',
     '--verbose',
     '--tools',
-    '',
+    tools.join(','),
+    ...allowed,
     '--strict-mcp-config',
     '--setting-sources',
     '',
@@ -133,15 +143,16 @@ export async function askClaude(
 ): Promise<ClaudeAnswer> {
   const run = options.run ?? runProcess;
   const command = options.command ?? process.env.QA_CLAUDE_BIN ?? 'claude';
-  const args = claudeArgs(request.model, request.system ?? DEFAULT_SYSTEM_PROMPT);
+  const args = claudeArgs(request.model, request.system ?? DEFAULT_SYSTEM_PROMPT, request.tools);
   const label = request.label ? `${request.label} ` : '';
   const input = await userMessage(request.prompt, request.images);
 
   const started = performance.now();
   const output = await run(command, args, {
-    cwd: tmpdir(),
+    cwd: request.cwd ?? tmpdir(),
     input,
-    timeoutMs: options.timeoutMs ?? 5 * 60_000,
+    // A call with tools reads the repo over several turns, so it gets longer.
+    timeoutMs: options.timeoutMs ?? (request.tools?.length ? 10 : 5) * 60_000,
   }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') {
       throw new ClaudeError(
