@@ -166,6 +166,12 @@ export async function workOnce(store: JobStore, deps: WorkerDeps): Promise<boole
   const log = deps.log ?? (() => {});
   const job = store.takeNext();
   if (!job) return false;
+  if (!job.repoEnabled) {
+    // Switched off in the dashboard (QA-22): no test run, no comment.
+    store.finish(job.id);
+    log(`job ${job.id}: skipped, the agent is switched off for ${job.repo}`);
+    return true;
+  }
 
   log(
     `job ${job.id}: ${job.ticket ?? 'no ticket'} for ${job.repo}#${job.pr} (attempt ${job.attempts} of ${MAX_ATTEMPTS})`,

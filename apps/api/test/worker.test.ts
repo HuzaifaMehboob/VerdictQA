@@ -3,7 +3,7 @@ import type { RunTicketsOptions, TestRun } from '@qa/engine';
 import { parseConfig, type LoadedConfig } from '@qa/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMMENT_MARKER, type GitHubPort } from '../src/github/github-app';
-import { JobStore, MAX_ATTEMPTS, openDb, RunStore, type Db } from '@qa/db';
+import { JobStore, MAX_ATTEMPTS, openDb, RunStore, setRepoEnabled, type Db } from '@qa/db';
 import { runComment } from '../src/worker/comment';
 import { artifactUrl, workOnce, type WorkerDeps } from '../src/worker/process-job';
 
@@ -138,14 +138,29 @@ describe('workOnce', () => {
   });
   afterEach(() => db.$client.close());
 
-  const addJob = (ticket?: string) =>
-    store.add({
+  const addJob = (ticket?: string, enabled = true) => {
+    const job = store.add({
       repo: 'HuzaifaMehboob/VerdictQA',
       pr: 5,
       sha: 'abc123def456',
       installationId: 4242,
       ...(ticket && { ticket }),
     });
+    setRepoEnabled(db, job.repo, job.installationId, enabled);
+    return job;
+  };
+
+  it('skips jobs for a repo that is switched off: no run, no comment', async () => {
+    addJob('PD-2', false);
+    const log = vi.fn();
+    expect(await workOnce(store, { ...deps, log })).toBe(true);
+    expect(runTickets).not.toHaveBeenCalled();
+    expect(github.upsertComment).not.toHaveBeenCalled();
+    expect(store.get(1)!.status).toBe('done');
+    expect(log).toHaveBeenCalledWith(
+      'job 1: skipped, the agent is switched off for HuzaifaMehboob/VerdictQA',
+    );
+  });
 
   it('returns false when the queue is empty', async () => {
     expect(await workOnce(store, deps)).toBe(false);
