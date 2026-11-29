@@ -22,21 +22,21 @@ export interface UsageReport {
 const empty = (): UsageTotals => ({ calls: 0, tokens: 0, costUsd: 0 });
 
 /**
- * Counts every Claude call in a run and stops the run before it goes past
- * `usage.maxPerRun` calls. Wrap the real call with {@link UsageMeter.wrap}
- * and hand the result to the engine as its {@link Ask}.
+ * Counts every Claude call in a run and stops the run once it has used
+ * `maxTokens` tokens, a fairer cap than counting calls. Wrap the real call
+ * with {@link UsageMeter.wrap} and hand the result to the engine as its {@link Ask}.
  */
 export class UsageMeter {
   private readonly total = empty();
   private readonly byStep: UsageReport['byStep'] = {};
 
-  constructor(readonly maxCalls: number) {}
+  constructor(readonly maxTokens: number) {}
 
   wrap(call: (request: AskClaudeRequest) => Promise<ClaudeAnswer>): Ask {
     return async (request) => {
-      if (this.total.calls >= this.maxCalls) {
+      if (this.total.tokens >= this.maxTokens) {
         throw new UsageLimitError(
-          `Usage cap reached: ${this.total.calls} of ${this.maxCalls} model calls this run (usage.maxPerRun). ` +
+          `Usage cap reached: ${this.total.tokens} of ${this.maxTokens} tokens this run. ` +
             `Next call would have been ${request.label ?? request.step ?? 'a model call'}. ` +
             'Raise usage.maxPerRun in qa.config.yaml or run fewer tickets.',
         );
@@ -49,7 +49,7 @@ export class UsageMeter {
 
   report(): UsageReport {
     return {
-      maxCalls: this.maxCalls,
+      maxCalls: this.maxTokens,
       total: { ...this.total },
       byStep: structuredClone(this.byStep),
     };
