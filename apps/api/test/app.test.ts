@@ -1,3 +1,5 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Webhooks } from '@octokit/webhooks';
@@ -8,6 +10,8 @@ import { RunQueue } from '../src/github/run-queue.service';
 import { JobStore, openDb } from '@qa/db';
 
 const secret = 'test-webhook-secret';
+const RUN_ID = '20270118-100000-abcd';
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const signer = new Webhooks({ secret });
 
 const labelled = JSON.stringify({
@@ -27,6 +31,7 @@ describe('API', () => {
   let app: NestFastifyApplication;
   let enqueue: ReturnType<typeof vi.spyOn>;
   let store: JobStore;
+  let artifactsDir: string;
 
   const deliver = async (event: string, body: string, signature?: string) =>
     app.inject({
@@ -42,10 +47,18 @@ describe('API', () => {
 
   beforeAll(async () => {
     store = new JobStore(openDb(':memory:'));
-    app = await createApp(parseApiEnv({ GITHUB_WEBHOOK_SECRET: secret }, '/repo'), {
-      logger: false,
-      store,
-    });
+    artifactsDir = mkdtempSync(path.join(tmpdir(), 'qa-artifacts-'));
+    const runFolder = path.join(artifactsDir, RUN_ID, 'artifacts', 'pd2-ac4');
+    mkdirSync(runFolder, { recursive: true });
+    writeFileSync(path.join(runFolder, 'test-failed-1.png'), PNG);
+    writeFileSync(path.join(runFolder, 'trace.zip'), 'secret headers');
+    app = await createApp(
+      parseApiEnv({ GITHUB_WEBHOOK_SECRET: secret, QA_ARTIFACTS_DIR: artifactsDir }, '/repo'),
+      {
+        logger: false,
+        store,
+      },
+    );
     enqueue = vi.spyOn(app.get(RunQueue), 'enqueue');
   });
   beforeEach(() => {
@@ -53,6 +66,7 @@ describe('API', () => {
   });
   afterAll(async () => {
     await app.close();
+    rmSync(artifactsDir, { recursive: true, force: true });
   });
 
   it('GET /health returns ok', async () => {
@@ -98,6 +112,27 @@ describe('API', () => {
     expect((await deliver('pull_request', tampered, signature)).statusCode).toBe(401);
   });
 
+  it('serves a run screenshot as an image', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/artifacts/${RUN_ID}/artifacts/pd2-ac4/test-failed-1.png`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('image/png');
+    expect(response.rawPayload.equals(PNG)).toBe(true);
+  });
+
+  it.each([
+    ['a trace (it can hold secrets)', `/artifacts/${RUN_ID}/artifacts/pd2-ac4/trace.zip`],
+    ['the results file', `/artifacts/${RUN_ID}/results.json`],
+    ['a ../ path', `/artifacts/${RUN_ID}/..%2F..%2Fsecret.png`],
+    ['an encoded ../ path', `/artifacts/${RUN_ID}/%2e%2e/%2e%2e/x.png`],
+    ['a bad run id', '/artifacts/..%2Fother/test.png'],
+    ['a missing file', `/artifacts/${RUN_ID}/nope.png`],
+  ])('refuses %s with 404', async (_label, url) => {
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(404);
+  });
+
   it('answers ping and ignores other events', async () => {
     const ping = JSON.stringify({ zen: 'Keep it simple.' });
     expect((await deliver('ping', ping, await signer.sign(ping))).json()).toEqual({
@@ -118,6 +153,7 @@ describe('parseApiEnv', () => {
       port: 3000,
       webhookSecret: 's',
       dbPath: path.join(root, 'data', 'qa.db'),
+      artifactsDir: path.join(root, 'data', 'artifacts'),
     });
     expect(() => parseApiEnv({}, root)).toThrow(/GITHUB_WEBHOOK_SECRET: is not set/);
   });

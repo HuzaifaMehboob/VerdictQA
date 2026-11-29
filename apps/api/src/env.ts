@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { encryptionKeyFrom } from '@qa/shared';
 import { z } from 'zod';
 
 /** Injection token for the API's {@link ApiEnv}. */
@@ -11,10 +12,17 @@ export interface ApiEnv {
   webhookSecret: string;
   /** SQLite file shared by the API (adds jobs) and the worker (runs them). */
   dbPath: string;
+  /** Run folders (screenshots, results) the worker writes and GET /artifacts serves. */
+  artifactsDir: string;
 }
 
 export interface WorkerEnv {
   dbPath: string;
+  artifactsDir: string;
+  /** Where the API can be reached; PR comments link screenshots to <publicUrl>/artifacts/... */
+  publicUrl: string;
+  /** From ENCRYPTION_KEY; turns on encrypted stored credentials. */
+  encryptionKey?: Buffer;
   github: { appId: string; privateKey: string };
   /** Finds each PR's preview deployment. Without a token, runs use target.stagingUrl. */
   vercel?: { token: string; project: string; team?: string };
@@ -33,11 +41,15 @@ const apiSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   GITHUB_WEBHOOK_SECRET: required,
   QA_DB_PATH: optional,
+  QA_ARTIFACTS_DIR: optional,
 });
 
 const workerSchema = z
   .object({
     QA_DB_PATH: optional,
+    QA_ARTIFACTS_DIR: optional,
+    PORT: z.coerce.number().int().positive().default(3000),
+    PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
     GITHUB_APP_ID: required,
     GITHUB_PRIVATE_KEY_PATH: required,
     VERCEL_TOKEN: optional,
@@ -65,6 +77,8 @@ function parse<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv, what: str
 
 const dbPathFor = (root: string, value: string | undefined) =>
   path.resolve(root, value ?? path.join('data', 'qa.db'));
+const artifactsDirFor = (root: string, value: string | undefined) =>
+  path.resolve(root, value ?? path.join('data', 'artifacts'));
 
 /** Settings for the webhook server. `root` is the repo root (where qa.config.yaml is). */
 export function parseApiEnv(env: NodeJS.ProcessEnv, root: string): ApiEnv {
@@ -73,6 +87,7 @@ export function parseApiEnv(env: NodeJS.ProcessEnv, root: string): ApiEnv {
     port: data.PORT,
     webhookSecret: data.GITHUB_WEBHOOK_SECRET,
     dbPath: dbPathFor(root, data.QA_DB_PATH),
+    artifactsDir: artifactsDirFor(root, data.QA_ARTIFACTS_DIR),
   };
 }
 
@@ -89,6 +104,9 @@ export function parseWorkerEnv(env: NodeJS.ProcessEnv, root: string): WorkerEnv 
   }
   return {
     dbPath: dbPathFor(root, data.QA_DB_PATH),
+    artifactsDir: artifactsDirFor(root, data.QA_ARTIFACTS_DIR),
+    publicUrl: (data.PUBLIC_URL ?? `http://localhost:${data.PORT}`).replace(/\/+$/, ''),
+    ...(env.ENCRYPTION_KEY?.trim() && { encryptionKey: encryptionKeyFrom(env) }),
     github: { appId: data.GITHUB_APP_ID, privateKey },
     vercel: data.VERCEL_TOKEN
       ? { token: data.VERCEL_TOKEN, project: data.VERCEL_PROJECT!, team: data.VERCEL_TEAM }
