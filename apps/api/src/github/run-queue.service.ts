@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { JobStore, type Job } from '../jobs/job-store';
+import { JobStore, type Job } from '@qa/db';
 import type { QueuedRun } from './events';
 
 /**

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
 import { RunQueue } from '../src/github/run-queue.service';
-import { JobStore } from '../src/jobs/job-store';
+import { JobStore, openDb } from '@qa/db';
 
 const secret = 'test-webhook-secret';
 const signer = new Webhooks({ secret });
@@ -41,7 +41,7 @@ describe('API', () => {
     });
 
   beforeAll(async () => {
-    store = new JobStore(':memory:');
+    store = new JobStore(openDb(':memory:'));
     app = await createApp(parseApiEnv({ GITHUB_WEBHOOK_SECRET: secret }, '/repo'), {
       logger: false,
       store,

@@ -19,6 +19,7 @@
     "@nestjs/platform-fastify": "^12.6.3",
     "@octokit/app": "^16.1.4",
     "@octokit/webhooks": "^14.2.0",
+    "@qa/db": "*",
     "@qa/engine": "*",
     "@qa/shared": "*",
     "fastify": "^5.12.8",
