@@ -10,15 +10,19 @@ import {
   type RunTicketsOptions,
   type Ticket,
 } from '@qa/engine';
+import { MAX_ATTEMPTS, type Job, type JobStore, type RunStore } from '@qa/db';
 import type { LoadedConfig } from '@qa/shared';
 import type { WorkerEnv } from '../env';
 import type { GitHubPort } from '../github/github-app';
-import { MAX_ATTEMPTS, type Job, type JobStore } from '../jobs/job-store';
 import { failureComment, NO_TICKET_REASON, runComment, skipComment } from './comment';
+import { postJiraSummary } from './jira-report';
+import { toFinishRunInput } from './record';
 import { resolveTestUrl, type PreviewOptions } from './test-url';
 
 export interface WorkerDeps {
   github: GitHubPort;
+  /** Saves every run with its results and artifacts. */
+  runs: RunStore;
   config: LoadedConfig;
   /** Repo root: where playwright.config.ts and qa.config.yaml are. */
   root: string;
@@ -39,7 +43,8 @@ const TESTS_PATH = 'tests/qa';
 
 /**
  * Runs one job: find the test URL, fetch the PR's tests at its commit, run
- * the same engine flow as `qa run`, and post (or update) the PR comment.
+ * the same engine flow as `qa run`, save the run, post (or update) the PR
+ * comment, then post the summary on the Jira ticket.
  * Returns the tested URL, if any, and the comment's URL.
  */
 export async function processJob(
@@ -90,7 +95,24 @@ export async function processJob(
     usage,
     log,
   };
-  const { run } = await (deps.runTickets ?? runTickets)([job.ticket], options);
+  const runId = deps.runs.start({
+    jobId: job.id,
+    repo: job.repo,
+    installationId: job.installationId,
+    pr: job.pr,
+    ticket: job.ticket,
+    sha: job.sha,
+    url: target.url,
+  });
+  let run;
+  try {
+    ({ run } = await (deps.runTickets ?? runTickets)([job.ticket], options));
+  } catch (error) {
+    deps.runs.crash(runId, error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+  deps.runs.finish(runId, await toFinishRunInput(run, { testsDir, ticket: job.ticket }));
+  log(`job ${job.id}: saved as run ${runId}`);
 
   const body = runComment({
     ticket: job.ticket,
@@ -99,7 +121,13 @@ export async function processJob(
     source: target.source,
     run,
   });
-  return { url: target.url, commentUrl: await comment(body) };
+  const commentUrl = await comment(body);
+  await postJiraSummary(
+    job.ticket,
+    { repo: job.repo, pr: job.pr, sha: job.sha, url: target.url, run },
+    { config: deps.config, fetch: deps.fetch, log },
+  );
+  return { url: target.url, commentUrl };
 }
 
 /**

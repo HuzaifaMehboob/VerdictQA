@@ -6,7 +6,7 @@ import { API_ENV, type ApiEnv } from './env';
 import { GithubWebhooksController } from './github/webhooks.controller';
 import { RunQueue } from './github/run-queue.service';
 import { HealthController } from './health.controller';
-import { JobStore } from './jobs/job-store';
+import { JobStore, openDb } from '@qa/db';
 
 @Module({})
 export class AppModule {
@@ -32,7 +32,7 @@ export async function createApp(
   options: { logger?: LoggerService | LogLevel[] | false; store?: JobStore } = {},
 ): Promise<NestFastifyApplication> {
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register(env, options.store ?? new JobStore(env.dbPath)),
+    AppModule.register(env, options.store ?? new JobStore(openDb(env.dbPath))),
     new FastifyAdapter(),
     { rawBody: true, logger: options.logger },
   );

@@ -3,7 +3,7 @@ import type { RunTicketsOptions, TestRun } from '@qa/engine';
 import { parseConfig, type LoadedConfig } from '@qa/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMMENT_MARKER, type GitHubPort } from '../src/github/github-app';
-import { JobStore, MAX_ATTEMPTS } from '../src/jobs/job-store';
+import { JobStore, MAX_ATTEMPTS, openDb, RunStore, type Db } from '@qa/db';
 import { runComment } from '../src/worker/comment';
 import { workOnce, type WorkerDeps } from '../src/worker/process-job';
 
@@ -79,13 +79,17 @@ describe('runComment', () => {
 });
 
 describe('workOnce', () => {
+  let db: Db;
   let store: JobStore;
+  let runs: RunStore;
   let github: { upsertComment: ReturnType<typeof vi.fn>; downloadDir: ReturnType<typeof vi.fn> };
   let deps: WorkerDeps;
   let runTickets: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    store = new JobStore(':memory:');
+    db = openDb(':memory:');
+    store = new JobStore(db);
+    runs = new RunStore(db);
     github = {
       upsertComment: vi.fn(async () => 'https://github.com/o/r/pull/5#issuecomment-1'),
       downloadDir: vi.fn(async (_target, _dir, dest: string) => [path.join(dest, 'PD-2.spec.ts')]),
@@ -96,6 +100,7 @@ describe('workOnce', () => {
     }));
     deps = {
       github: github as unknown as GitHubPort,
+      runs,
       config,
       root,
       getTicket: vi.fn(),
@@ -105,7 +110,7 @@ describe('workOnce', () => {
       fetch: vi.fn<typeof fetch>(async () => new Response('ok')),
     };
   });
-  afterEach(() => store.close());
+  afterEach(() => db.$client.close());
 
   const addJob = (ticket?: string) =>
     store.add({
@@ -142,6 +147,25 @@ describe('workOnce', () => {
     const body = github.upsertComment.mock.calls[0]![1] as string;
     expect(body).toContain('✗ 1 real bug found');
     expect(store.get(1)).toMatchObject({ status: 'done', url: 'https://verdictqa.vercel.app' });
+
+    // The run is saved with one result per criterion and the failure's screenshot.
+    const saved = runs.get(1)!;
+    expect(saved).toMatchObject({
+      jobId: 1,
+      repo: 'HuzaifaMehboob/VerdictQA',
+      pr: 5,
+      ticket: 'PD-2',
+      status: 'finished',
+      engineRunId: testRun.runId,
+      usageCalls: 1,
+    });
+    expect(saved.results.map((r) => [r.criterionId, r.status, r.verdict])).toEqual([
+      ['AC1', 'pass', null],
+      ['AC4', 'fail', 'real_bug'],
+    ]);
+    expect(saved.results[1]!.artifacts).toMatchObject([
+      { type: 'screenshot', path: 'runs/r/artifacts/ac4/test-failed-1.png' },
+    ]);
   });
 
   it('comments "No Jira ticket found" for a job without a ticket, without running anything', async () => {
@@ -157,6 +181,55 @@ describe('workOnce', () => {
     await workOnce(store, { ...deps, config: { ...config, target: { allowProduction: false } } });
     expect(github.upsertComment.mock.calls[0]![1]).toContain('Could not test PD-2: no test URL');
     expect(runTickets).not.toHaveBeenCalled();
+  });
+
+  it('posts the summary on the Jira ticket after the PR comment', async () => {
+    addJob('PD-2');
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>
+      String(url).includes('/comment')
+        ? Response.json({ id: '10042' }, { status: 201 })
+        : new Response('ok'),
+    );
+    const withJira = { ...config, secrets: { jiraApiToken: 'token' } };
+    await workOnce(store, { ...deps, config: withJira, fetch });
+
+    const jiraCall = fetch.mock.calls.find(([url]) => String(url).includes('/comment'))!;
+    expect(String(jiraCall[0])).toBe('https://example.atlassian.net/rest/api/3/issue/PD-2/comment');
+    const adf = JSON.stringify(JSON.parse(jiraCall[1]!.body as string));
+    expect(adf).toContain('QA run on ');
+    expect(adf).toContain('https://github.com/HuzaifaMehboob/VerdictQA/pull/5');
+    expect(adf).toContain(': 1/2 criteria passed.');
+    expect(adf).toContain('AC4 Confirming removes the item: real bug.');
+    expect(github.upsertComment).toHaveBeenCalledOnce();
+  });
+
+  it('still comments on the PR when Jira fails, and finishes the job', async () => {
+    addJob('PD-2');
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>
+      String(url).includes('/comment')
+        ? Response.json({ errorMessages: ['Issue does not exist'] }, { status: 404 })
+        : new Response('ok'),
+    );
+    const log = vi.fn();
+    await workOnce(store, {
+      ...deps,
+      config: { ...config, secrets: { jiraApiToken: 't' } },
+      fetch,
+      log,
+    });
+
+    expect(github.upsertComment).toHaveBeenCalledOnce();
+    expect(store.get(1)!.status).toBe('done');
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(/Jira: could not comment on PD-2: .*not found/),
+    );
+  });
+
+  it('marks the saved run crashed when the run throws', async () => {
+    addJob('PD-2');
+    runTickets.mockRejectedValueOnce(new Error('Playwright crashed'));
+    await workOnce(store, deps);
+    expect(runs.get(1)).toMatchObject({ status: 'crashed', error: 'Playwright crashed' });
   });
 
   it(`retries a crashed job and gives up after ${MAX_ATTEMPTS} tries with a failure comment`, async () => {

@@ -1,11 +1,11 @@
 // The worker: takes queued jobs one at a time and runs them.
 //   npm run worker -w apps/api
 import path from 'node:path';
+import { JobStore, openDb, RunStore, type Db } from '@qa/db';
 import { getTicket, loadDotEnv, ticketsFileSource, vercelBypassHeaders } from '@qa/engine';
 import { loadConfig } from '@qa/shared';
 import { parseWorkerEnv } from './env';
 import { createGitHub } from './github/github-app';
-import { JobStore } from './jobs/job-store';
 import { repoRoot } from './root';
 import { workOnce, type WorkerDeps } from './worker/process-job';
 
@@ -14,14 +14,17 @@ const IDLE_MS = 2000;
 loadDotEnv(process.cwd());
 const root = repoRoot();
 
-let deps: WorkerDeps;
+let db: Db;
 let store: JobStore;
+let deps: WorkerDeps;
 try {
   const config = loadConfig({ cwd: root });
   const env = parseWorkerEnv(process.env, root);
-  store = new JobStore(env.dbPath);
+  db = openDb(env.dbPath);
+  store = new JobStore(db);
   deps = {
     github: createGitHub(env.github),
+    runs: new RunStore(db),
     config,
     root,
     vercel: env.vercel,
@@ -32,7 +35,14 @@ try {
     log: (line) => console.log(`[worker] ${line}`),
   };
   console.log(
-    `[worker] ready · jobs from ${env.dbPath} · previews ${env.vercel ? `from Vercel project ${env.vercel.project}` : 'off (no VERCEL_TOKEN), using target.stagingUrl'} · tickets from ${env.ticketsFile ?? 'Jira'}`,
+    [
+      `[worker] ready · jobs from ${env.dbPath}`,
+      env.vercel
+        ? `previews from Vercel project ${env.vercel.project}`
+        : 'previews off (no VERCEL_TOKEN), using target.stagingUrl',
+      `tickets from ${env.ticketsFile ?? 'Jira'}`,
+      config.secrets.jiraApiToken ? 'Jira comments on' : 'Jira comments off (no JIRA_API_TOKEN)',
+    ].join(' · '),
   );
 } catch (error) {
   console.error((error as Error).message);
@@ -49,4 +59,4 @@ while (!stopping) {
   const worked = await workOnce(store, deps);
   if (!worked) await new Promise((resolve) => setTimeout(resolve, IDLE_MS));
 }
-store.close();
+db.$client.close();

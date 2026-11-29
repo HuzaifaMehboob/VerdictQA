@@ -1,0 +1,41 @@
+import { readSpecMeta, specPathFor, type TestRun } from '@qa/engine';
+import type { FinishRunInput } from '@qa/db';
+
+/**
+ * Turns a finished engine run into the rows the database stores: one result
+ * per criterion (with the criterion's own text from the spec's meta file when
+ * there is one) and one artifact per screenshot or trace.
+ */
+export async function toFinishRunInput(
+  run: TestRun,
+  { testsDir, ticket }: { testsDir: string; ticket: string },
+): Promise<FinishRunInput> {
+  const meta = await readSpecMeta(specPathFor(testsDir, ticket));
+  const criterionText = new Map(meta?.criteria.map((c) => [c.id, c.text]));
+
+  return {
+    engineRunId: run.runId,
+    ...(run.usage && {
+      usage: {
+        calls: run.usage.total.calls,
+        tokens: run.usage.total.tokens,
+        costUsd: run.usage.total.costUsd,
+      },
+    }),
+    results: run.results.map((result) => ({
+      ...(result.criterionId && { criterionId: result.criterionId }),
+      text: (result.criterionId && criterionText.get(result.criterionId)) || result.title,
+      status: result.status,
+      ...(result.triage && {
+        verdict: result.triage.verdict,
+        reason: result.triage.reason,
+        ...(result.triage.repaired !== undefined && { repaired: result.triage.repaired }),
+      }),
+      durationMs: result.durationMs,
+      artifacts: [
+        ...result.screenshots.map((path) => ({ type: 'screenshot' as const, path })),
+        ...(result.trace ? [{ type: 'trace' as const, path: result.trace }] : []),
+      ],
+    })),
+  };
+}
