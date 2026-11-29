@@ -11,24 +11,27 @@ import { z } from 'zod';
 export const READY_LABEL = 'ready-for-qa';
 
 export interface QueuedRun {
-  ticket: string;
+  /** Missing when neither the branch nor the title has a Jira key. */
+  ticket?: string;
   /** owner/name */
   repo: string;
   pr: number;
   /** Head commit of the PR. */
   sha: string;
+  /** The GitHub App installation that sent the event; needed to comment back. */
+  installationId: number;
+  branch: string;
+  title: string;
   trigger: 'labeled' | 'synchronize';
 }
 
-export type EventDecision =
-  | { kind: 'queue'; run: QueuedRun }
-  | { kind: 'no-ticket'; repo: string; pr: number; sha: string; branch: string; title: string }
-  | { kind: 'ignore'; reason: string };
+export type EventDecision = { kind: 'queue'; run: QueuedRun } | { kind: 'ignore'; reason: string };
 
 /** The parts of a pull_request event payload that we read. */
 const pullRequestEvent = z.object({
   action: z.string(),
   label: z.object({ name: z.string() }).optional(),
+  installation: z.object({ id: z.number() }),
   repository: z.object({ full_name: z.string() }),
   pull_request: z.object({
     number: z.number(),
@@ -45,7 +48,7 @@ export function decideEvent(event: string, payload: unknown): EventDecision {
 
   const parsed = pullRequestEvent.safeParse(payload);
   if (!parsed.success) return { kind: 'ignore', reason: 'unexpected pull_request payload' };
-  const { action, label, repository, pull_request: pr } = parsed.data;
+  const { action, label, installation, repository, pull_request: pr } = parsed.data;
 
   let trigger: QueuedRun['trigger'];
   if (action === 'labeled') {
@@ -62,8 +65,18 @@ export function decideEvent(event: string, payload: unknown): EventDecision {
     return { kind: 'ignore', reason: `pull_request.${action} is not handled` };
   }
 
-  const where = { repo: repository.full_name, pr: pr.number, sha: pr.head.sha };
   const ticket = findIssueKey(pr.head.ref, pr.title);
-  if (!ticket) return { kind: 'no-ticket', ...where, branch: pr.head.ref, title: pr.title };
-  return { kind: 'queue', run: { ticket, ...where, trigger } };
+  return {
+    kind: 'queue',
+    run: {
+      ...(ticket && { ticket }),
+      repo: repository.full_name,
+      pr: pr.number,
+      sha: pr.head.sha,
+      installationId: installation.id,
+      branch: pr.head.ref,
+      title: pr.title,
+      trigger,
+    },
+  };
 }

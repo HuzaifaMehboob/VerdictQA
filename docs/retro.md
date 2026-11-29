@@ -83,3 +83,40 @@ check before then how Vercel will report preview URLs.
 - [ ] Create the Jira `PD` project and run from real Jira (the `--tickets` file is still in use)
 - [ ] Week 6: find out how to get preview URLs (Vercel posts commit statuses, not GitHub deployments)
 - [ ] Plan sprint 3 on the GitHub Project board (needs `gh auth refresh -s project`)
+
+---
+
+# Sprint 3 retro (weeks 5–6: GitHub App)
+
+## What shipped
+
+| Story | What                                                                    | Status |
+| ----- | ----------------------------------------------------------------------- | ------ |
+| QA-11 | GitHub App, signed webhooks, `ready-for-qa` label and new-commit events | Done   |
+| QA-12 | Test URL: Vercel preview via Vercel's API, then staging, then skip      | Done   |
+| QA-13 | Jira key from the branch name or PR title                               | Done   |
+| QA-14 | SQLite jobs table and a worker with crash retries                       | Done   |
+| QA-15 | One PR comment per run, updated in place; skip comments                 | Done   |
+
+## Keep
+
+**Checking the plan's assumptions against the real systems early.** Testing in
+week 5 showed that Vercel creates no GitHub deployments here, so week 6 used
+Vercel's API instead of building on `deployment_status` events that would never
+arrive.
+
+## Change
+
+**Make the demo branch produce a real preview.** Test PR #5 only has empty
+commits, so Vercel skips building it. To demo the preview path, use a PR that
+changes `apps/demo`.
+
+## Velocity
+
+5 of 5 stories finished. **Points finished: \_\_ / \_\_** (fill in from the GitHub Project board).
+
+## Open items for sprint 4
+
+- [x] Set `VERCEL_TOKEN` and check the preview lookup live (PR #8, planted-bug preview)
+- [ ] Record the demo: label PR → wait → comment appears
+- [ ] Plan sprint 4 (weeks 7–8)

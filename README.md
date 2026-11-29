@@ -141,20 +141,27 @@ against another URL. In PowerShell, use `$env:BASE_URL="https://..."`.
 
 ## GitHub App and webhooks (`apps/api`)
 
-The API receives webhooks from a GitHub App. When a PR is labelled
-`ready-for-qa`, or gets new commits while it has that label, it finds the Jira
-key in the branch name (then the PR title) and queues a run. For now that
-means it logs `run queued for PD-12` with the repo, PR number and commit SHA.
-Week 6 will actually run the tests.
+Label a PR `ready-for-qa` and a results comment appears on it. The API
+receives the GitHub App's webhook, finds the Jira key in the branch name (then
+the PR title), and adds a job to a SQLite table. New commits on a labelled PR
+add a job too. The worker takes jobs one at a time:
+
+1. **Test URL:** the Vercel preview of the PR's commit, found through Vercel's API and waited for while it builds. If there is none, `target.stagingUrl`. If neither, it skips. Production is refused unless `target.allowProduction` is set. Vercel creates no GitHub deployments for this repo, so `deployment_status` events are not used.
+2. **Tests:** `tests/qa/` at the PR's commit, through the GitHub contents API, into `runs/jobs/<id>/`.
+3. **Run:** the same flow as `qa run`: reuse or write tests, run, triage, repair, usage cap.
+4. **Comment:** one comment per PR with ✓ / ✗ / ⚠, triage reasons, failure screenshot paths and usage. A new run updates it. A PR without a Jira key, or without a test URL, gets a short comment saying why.
+
+A crashed job is retried up to 2 more times, then marked failed, with a comment.
 
 ```sh
 npm run dev -w apps/api      # API on http://localhost:3000 (GET /health, POST /webhooks/github)
 npm run smee -w apps/api     # forwards GitHub's webhooks from smee.io to localhost
+npm run worker -w apps/api   # runs queued jobs
 ```
 
 - **Signature:** every webhook's `X-Hub-Signature-256` is checked against the raw body with the App's webhook secret. Anything unsigned or changed gets a 401.
 - **No Jira key** in the branch or title: the API logs a warning. Week 6 will turn that into a "No Jira ticket found" comment.
-- **Settings** go in `.env` (see `.env.example`): `GITHUB_WEBHOOK_SECRET` (the same value as in the App) and `SMEE_URL`. Without `SMEE_URL`, `npm run smee` creates a channel and prints it. `GITHUB_APP_ID` and `GITHUB_PRIVATE_KEY_PATH` are used from week 6. Keep the App's `.pem` key outside the repo (`*.pem` is git-ignored anyway).
+- **Settings** go in `.env` (see `.env.example`): `GITHUB_WEBHOOK_SECRET` (the same value as in the App) and `SMEE_URL`. Without `SMEE_URL`, `npm run smee` creates a channel and prints it. The worker needs `GITHUB_APP_ID` and `GITHUB_PRIVATE_KEY_PATH`. For previews it needs `VERCEL_TOKEN` and `VERCEL_PROJECT` (optionally `VERCEL_TEAM`). `QA_TICKETS_FILE` reads tickets from Markdown instead of Jira, and `QA_DB_PATH` moves the database (default `data/qa.db`, git-ignored). Keep the App's `.pem` key outside the repo (`*.pem` is git-ignored anyway).
 - **NestJS runs under tsx**, like the engine. esbuild emits no decorator metadata, so constructor dependencies are named with `@Inject(...)`.
 
 ### Setting up the GitHub App

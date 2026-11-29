@@ -51,7 +51,9 @@ export async function runPlaywright(options: RunPlaywrightOptions): Promise<unkn
   await mkdir(runDir.dir, { recursive: true });
 
   const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
-  const files = options.files.map((file) => path.relative(root, file).split(path.sep).join('/'));
+  // testDir is the specs' folder (QA_TESTS_DIR below), and Playwright treats file
+  // arguments as regexes matched inside it, so pass each escaped file name.
+  const files = options.files.map((file) => escapeRegExp(path.basename(file)));
   const output = await (options.run ?? runProcess)(
     process.execPath,
     [
@@ -68,6 +70,9 @@ export async function runPlaywright(options: RunPlaywrightOptions): Promise<unkn
       env: {
         ...process.env,
         BASE_URL: options.baseUrl,
+        // Playwright only runs files inside its testDir; specs may live outside tests/qa
+        // (e.g. a worker's per-job copy), so point testDir at their folder.
+        ...(options.files[0] && { QA_TESTS_DIR: path.dirname(path.resolve(options.files[0])) }),
         PLAYWRIGHT_JSON_OUTPUT_NAME: runDir.report,
         FORCE_COLOR: '0',
       },

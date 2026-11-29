@@ -22,7 +22,8 @@ const baseURL = process.env.BASE_URL ?? LOCAL_DEMO;
 const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
 
 export default defineConfig({
-  testDir: './tests/qa',
+  // `qa run` sets QA_TESTS_DIR to the folder of the specs it runs.
+  testDir: process.env.QA_TESTS_DIR ?? './tests/qa',
   outputDir: './test-results',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
