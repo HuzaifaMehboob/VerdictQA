@@ -8,6 +8,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "smee": "tsx src/smee.ts",
+    "mcp": "tsx src/mcp.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json",
@@ -16,6 +17,7 @@
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-fastify": "^12.6.3",
