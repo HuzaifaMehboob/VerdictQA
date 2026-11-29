@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { FolderGit2, History, LogOut, Settings } from 'lucide-react';
+import { FolderGit2, History, LogOut, MessageSquareCode, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 const NAV = [
   { href: '/repos', label: 'Repos', icon: FolderGit2 },
   { href: '/runs', label: 'Runs', icon: History },
+  { href: '/reviews', label: 'Reviews', icon: MessageSquareCode },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

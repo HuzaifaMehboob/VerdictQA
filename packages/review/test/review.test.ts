@@ -6,6 +6,7 @@ import {
   dropPosted,
   gateFiles,
   inlineCommentBody,
+  matchesAny,
   neutralize,
   parseDiff,
   parseReviewAnswer,
@@ -13,6 +14,7 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
+  reviewSalt,
   ReviewAnswerError,
   type Finding,
 } from '../src';
@@ -422,5 +424,115 @@ describe('reviewDiff', () => {
     const result = await reviewDiff({ diff: lockOnly, title: 't', ask, model: 'm', repoDir: '.' });
     expect(ask).not.toHaveBeenCalled();
     expect(result.skipped).toEqual([{ path: 'package-lock.json', reason: 'lockfile' }]);
+  });
+});
+
+describe('review settings (week 15)', () => {
+  const answer = (findings: Finding[]) =>
+    JSON.stringify({ summary: 'Adds tax.', confidence: 3, findings });
+
+  it('matches ignore globs like .gitignore', () => {
+    const cases: [string, string, boolean][] = [
+      ['docs/**', 'docs/a/b.md', true],
+      ['docs/**', 'src/docs.md', false],
+      ['docs/', 'docs/x.md', true],
+      ['*.sql', 'db/migrations/1.sql', true],
+      ['*.sql', 'a.sqlx', false],
+      ['src/*.ts', 'src/a.ts', true],
+      ['src/*.ts', 'src/x/a.ts', false],
+      ['src/**/*.ts', 'src/a.ts', true],
+      ['src/**/*.ts', 'src/x/y/a.ts', true],
+      ['file?.js', 'lib/file1.js', true],
+      ['a.b', 'axb', false],
+      ['./vendor/', 'vendor/lib/x.js', true],
+    ];
+    for (const [pattern, path, expected] of cases) {
+      expect([pattern, path, matchesAny(path, [pattern])]).toEqual([pattern, path, expected]);
+    }
+  });
+
+  it("skips files matching the repo's ignore paths, and the rules file itself", () => {
+    const rulesDiff = [
+      'diff --git a/.verdictqa/rules.md b/.verdictqa/rules.md',
+      '--- a/.verdictqa/rules.md',
+      '+++ b/.verdictqa/rules.md',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      '',
+    ].join('\n');
+    const { files, skipped } = gateFiles(parseDiff(DIFF + rulesDiff), ['src/new.js']);
+    expect(files.map((f) => f.path)).toEqual(['src/cart.js', 'b.ts']);
+    expect(skipped).toContainEqual({
+      path: 'src/new.js',
+      reason: 'ignored in the review settings',
+    });
+    expect(skipped).toContainEqual({ path: '.verdictqa/rules.md', reason: 'review rules' });
+  });
+
+  it('puts severities inline by strictness', () => {
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const all = [
+      finding({ severity: 'P0', line: 12 }),
+      finding({ severity: 'P1', line: 13 }),
+      finding({ severity: 'P2', line: 11 }),
+    ];
+    const inlineAt = (strictness: 'low' | 'medium' | 'high') =>
+      placeFindings(all, files, 10, strictness).inline.map((f) => f.severity);
+    expect(inlineAt('low')).toEqual(['P0']);
+    expect(inlineAt('medium')).toEqual(['P0', 'P1']);
+    expect(inlineAt('high')).toEqual(['P0', 'P1', 'P2']);
+  });
+
+  it('gives the team rules to the reviewer and the verifier', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(answer([finding()]))
+      .mockResolvedValueOnce(JSON.stringify({ verdicts: [] }));
+    const rules = '- Flag parseInt without a radix as P1.';
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      rules,
+      strictness: 'high',
+    });
+    const [review, verify] = ask.mock.calls.map(([request]) => request.prompt);
+    expect(review).toContain('Team rules for this repository');
+    expect(review).toContain(rules);
+    expect(review).toContain('Also report smaller issues worth a second look as P2.');
+    expect(verify).toContain(rules);
+  });
+
+  it('reviews every file again when the rules or the strictness change', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => answer([]));
+    const first = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
+    ask.mockClear();
+    const sameRules = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      previous: { fileHashes: first.fileHashes },
+    });
+    expect(sameRules.files).toEqual([]);
+    expect(ask).not.toHaveBeenCalled();
+
+    const newRules = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      rules: 'No console.log.',
+      previous: { fileHashes: first.fileHashes },
+    });
+    expect(newRules.files).toHaveLength(3);
+    expect(reviewSalt(undefined, 'medium')).toBe('');
+    expect(reviewSalt(undefined, 'low')).toBe('low');
   });
 });

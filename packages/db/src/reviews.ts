@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
@@ -63,6 +63,25 @@ export interface FinishReviewInput {
   /** A hash of each reviewable file's diff, so the next review skips unchanged files. */
   fileHashes: Record<string, string>;
   findings: FindingInput[];
+}
+
+/** One row of the dashboard's reviews list, with its findings. */
+export interface ReviewListItem {
+  id: number;
+  repo: string;
+  pr: number;
+  trigger: NewReview['trigger'];
+  status: ReviewStatus;
+  headSha: string | null;
+  summary: string | null;
+  confidence: number | null;
+  reviewUrl: string | null;
+  usage: { calls: number; costUsd: number } | null;
+  /** Why it was skipped or failed. */
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  findings: (Omit<FindingInput, 'suggestion' | 'body'> & { id: number; body: string })[];
 }
 
 const now = () => new Date().toISOString();
@@ -218,6 +237,95 @@ export class ReviewStore {
       .limit(1)
       .get();
     return row?.fileHashes ?? undefined;
+  }
+
+  /** Model calls the repo's reviews made since the start of `now`'s calendar month (UTC). */
+  callsThisMonth(repo: string, now = new Date()): number {
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const row = this.db
+      .select({ calls: sql<number>`coalesce(sum(${reviews.usageCalls}), 0)` })
+      .from(reviews)
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(and(eq(repos.name, repo), gte(reviews.createdAt, monthStart)))
+      .get();
+    return Number(row?.calls ?? 0);
+  }
+
+  /** Reviews of the given repos, newest first, with their findings (QA dashboard, week 15). */
+  list(filter: { repos: string[]; repo?: string; page?: number; pageSize?: number }): {
+    reviews: ReviewListItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+  } {
+    const page = Math.max(1, filter.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 20));
+    const repoNames = filter.repo
+      ? filter.repos.filter((name) => name.toLowerCase() === filter.repo!.toLowerCase())
+      : filter.repos;
+    if (repoNames.length === 0) return { reviews: [], total: 0, page, pageSize };
+    const where = inArray(repos.name, repoNames);
+
+    const total = this.db
+      .select({ total: count() })
+      .from(reviews)
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(where)
+      .get()!.total;
+    const rows = this.db
+      .select({ review: reviews, repo: repos.name })
+      .from(reviews)
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(where)
+      .orderBy(desc(reviews.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize)
+      .all();
+    const ids = rows.map((row) => row.review.id);
+    const found =
+      ids.length === 0
+        ? []
+        : this.db
+            .select()
+            .from(findings)
+            .where(inArray(findings.reviewId, ids))
+            .orderBy(asc(findings.id))
+            .all();
+
+    return {
+      total,
+      page,
+      pageSize,
+      reviews: rows.map(({ review, repo }) => ({
+        id: review.id,
+        repo,
+        pr: review.pr,
+        trigger: review.trigger,
+        status: review.status,
+        headSha: review.headSha,
+        summary: review.summary,
+        confidence: review.confidence,
+        reviewUrl: review.reviewUrl,
+        usage:
+          review.usageCalls === null
+            ? null
+            : { calls: review.usageCalls, costUsd: review.usageCostUsd ?? 0 },
+        error: review.error,
+        createdAt: review.createdAt,
+        finishedAt: review.finishedAt,
+        findings: found
+          .filter((finding) => finding.reviewId === review.id)
+          .map(({ id, path, line, severity, title, body, inline }) => ({
+            id,
+            path,
+            line,
+            severity,
+            title,
+            body,
+            inline,
+          })),
+      })),
+    };
   }
 
   /** Every finding already posted on the PR, by any earlier review. */

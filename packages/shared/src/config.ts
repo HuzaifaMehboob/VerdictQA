@@ -2,7 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
-import { modelsSchema, smokeSchema, usageSchema, type RepoSettings } from './settings';
+import {
+  modelsSchema,
+  reviewSettingsSchema,
+  smokeSchema,
+  usageSchema,
+  type RepoSettings,
+} from './settings';
 
 export const CONFIG_FILE_NAME = 'qa.config.yaml';
 
@@ -25,6 +31,8 @@ export const configSchema = z
       .default({ productionUrls: [], allowProduction: false }),
     /** Smoke mode (`qa run --smoke`): pages that are only opened and checked, never clicked or typed in. */
     smoke: smokeSchema.default({ pages: ['/'] }),
+    /** Code review defaults; each repo can override them in the dashboard. */
+    review: reviewSettingsSchema.prefault({}),
     jira: z
       .object({
         baseUrl: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
@@ -109,6 +117,7 @@ export function withRepoSettings(config: QaConfig, settings: RepoSettings | unde
     usage: settings.usage,
     target: { ...settings.target, allowProduction: config.target.allowProduction },
     smoke: settings.smoke,
+    review: settings.review,
   };
 }
 
@@ -122,6 +131,7 @@ export function repoSettingsFrom(config: QaConfig): RepoSettings {
       productionUrls: config.target.productionUrls,
     },
     smoke: config.smoke,
+    review: config.review,
   };
 }
 

@@ -12,6 +12,7 @@ export type {
   NewReview,
   PostedFinding,
   Review,
+  ReviewListItem,
   ReviewStatus,
   Severity,
 } from './reviews';

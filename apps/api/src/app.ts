@@ -16,6 +16,7 @@ import { MaskingLogger } from './masking-logger';
 import { DB, RepoAccess } from './auth/repo-access';
 import { ReposController } from './repos.controller';
 import { QA_CONFIG, RunsController } from './runs.controller';
+import { ReviewsController } from './reviews.controller';
 import { SettingsController } from './settings.controller';
 import { loadConfig, type QaConfig } from '@qa/shared';
 
@@ -32,6 +33,7 @@ export class AppModule {
         AuthController,
         ReposController,
         RunsController,
+        ReviewsController,
         SettingsController,
       ],
       providers: [

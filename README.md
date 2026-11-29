@@ -87,6 +87,7 @@ label is on, each push is reviewed again, but only the files that changed.
 - **Few, right comments:** a second, cheaper call (the `parse` model, Haiku) checks every finding against the code and drops what it can't confirm. Only P0 and P1 go inline, at most 10; the rest are listed in the summary. A finding already posted on the PR is never repeated.
 - **Cost:** lockfiles, build output, snapshots, binaries and deleted files are skipped before any model call, and so are files unchanged since the PR's last review. Re-reviewing an unchanged PR makes no call, and a push that changed nothing new posts nothing. A review is usually one Sonnet call (the `repair` model) plus one Haiku check, within `usage.maxPerRun`.
 - **Safety:** secrets are masked in the diff, the answer is checked against a schema before anything is posted, and model text cannot @mention anyone. Bots never trigger a review.
+- **Team rules and settings:** put rules in `.verdictqa/rules.md` in the repo (both the reviewer and the verifier apply them). Per repo, the dashboard sets strictness, inline comments per review, ignore paths, reviews on push and a monthly call budget ([configuration](docs/configuration.md)). The **Reviews** page lists every review with its findings.
 - **Setup:** the repo must be switched on in the dashboard. Create the label with `gh label create verdictqa-review`. For the comment trigger, subscribe the GitHub App to **Issue comment** events (App settings → Permissions & events).
 
 ## Use

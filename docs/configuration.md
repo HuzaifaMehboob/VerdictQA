@@ -21,6 +21,12 @@ VerdictQA reads settings from three places:
 | `smoke.pages`            | `['/']`    | Paths smoke mode opens and checks (HTTP status, console and page errors). It never clicks, types or submits.                |
 | `jira.baseUrl`           | (required) | Your Jira site, e.g. `https://your-site.atlassian.net`.                                                                     |
 | `jira.email`             | (required) | The Atlassian account the API token belongs to.                                                                             |
+| `review.enabled`         | `true`     | Code review for the repo. A review still needs the repo switched on and a trigger.                                          |
+| `review.onPush`          | `true`     | Review new commits while the PR has the `verdictqa-review` label.                                                           |
+| `review.strictness`      | `medium`   | Which severities go inline: `low` P0 only, `medium` P0 and P1, `high` P0, P1 and P2. The rest are listed in the summary.    |
+| `review.maxInline`       | `10`       | Most inline comments per review (1 to 50).                                                                                  |
+| `review.ignorePaths`     | `[]`       | Globs never reviewed, like .gitignore: `docs/**`, `*.sql`, `vendor/`.                                                       |
+| `review.monthlyCalls`    | none       | Most review model calls per calendar month for the repo. An explicit request past it is told why; a push stays quiet.       |
 
 `QA_CONFIG` points at another config file; otherwise the nearest
 `qa.config.yaml` up from the current folder is used.
@@ -90,6 +96,20 @@ Set one, or log in once with `docker compose run --rm worker claude`:
 ## Dashboard settings per repo
 
 The Settings page saves, per repo: the four models, `usage.maxPerRun`,
-`target.stagingUrl`, `target.productionUrls` and `smoke.pages`. The worker
+`target.stagingUrl`, `target.productionUrls`, `smoke.pages` and every
+`review.*` setting. The worker
 uses them instead of `qa.config.yaml` for that repo; **Reset** goes back to
 the file. `target.allowProduction` and `jira.*` always come from the file.
+
+## Team review rules: `.verdictqa/rules.md`
+
+A Markdown file in the reviewed repo, read at each PR's head commit. Both the
+reviewer and the verifier apply it, so a rule can ask for findings the
+reviewer would otherwise leave out (conventions included). Changing the rules
+makes every file count as changed, so the next review covers the whole PR
+again. The first 8,000 characters are used. Example:
+
+```markdown
+- Every `parseInt` call without an explicit radix is a P1: always pass 10.
+- Database access goes through `src/db/`; a raw query anywhere else is a P1.
+```

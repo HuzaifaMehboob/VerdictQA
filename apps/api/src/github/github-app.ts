@@ -18,6 +18,8 @@ export interface GitHubPort {
   getPullRequest(target: PullTarget): Promise<PullRequestInfo>;
   /** The PR's unified diff, exactly as GitHub shows it. */
   getPullDiff(target: PullTarget): Promise<string>;
+  /** One text file at the commit, or undefined when it does not exist (e.g. .verdictqa/rules.md). */
+  readFile(target: PrTarget, path: string): Promise<string | undefined>;
   /** A short-lived installation token, for cloning the repo at the PR's commit. */
   installationToken(installationId: number): Promise<string>;
   /** Posts one review (summary + inline comments) on the PR's head commit. Returns its URL. */
@@ -110,6 +112,26 @@ export function createGitHub({
         mediaType: { format: 'diff' },
       });
       return data as unknown as string;
+    },
+
+    async readFile({ repo, sha, installationId }, filePath) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      try {
+        const { data } = await octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
+          owner,
+          repo: name,
+          path: filePath,
+          ref: sha,
+        });
+        const file = data as { content?: string; encoding?: string };
+        return file.encoding === 'base64' && file.content !== undefined
+          ? Buffer.from(file.content, 'base64').toString('utf8')
+          : undefined;
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) return undefined;
+        throw error;
+      }
     },
 
     async installationToken(installationId) {

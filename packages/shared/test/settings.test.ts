@@ -20,8 +20,33 @@ const settings = {
 };
 
 describe('repoSettingsSchema', () => {
-  it('accepts valid settings', () => {
-    expect(repoSettingsSchema.parse(settings)).toEqual(settings);
+  it('accepts valid settings, filling in review defaults for settings saved before week 15', () => {
+    expect(repoSettingsSchema.parse(settings)).toEqual({
+      ...settings,
+      review: { enabled: true, onPush: true, strictness: 'medium', maxInline: 10, ignorePaths: [] },
+    });
+  });
+
+  it('checks the review settings', () => {
+    const review = {
+      enabled: false,
+      onPush: false,
+      strictness: 'high',
+      maxInline: 5,
+      ignorePaths: ['docs/**'],
+      monthlyCalls: 200,
+    };
+    expect(repoSettingsSchema.parse({ ...settings, review }).review).toEqual(review);
+    const bad = repoSettingsSchema.safeParse({
+      ...settings,
+      review: { strictness: 'extreme', maxInline: 0, ignorePaths: [' '], monthlyCalls: -1 },
+    });
+    expect(Object.keys(settingsErrors(bad.error!)).sort()).toEqual([
+      'review.ignorePaths.0',
+      'review.maxInline',
+      'review.monthlyCalls',
+      'review.strictness',
+    ]);
   });
 
   it('gives a message per field for invalid settings', () => {

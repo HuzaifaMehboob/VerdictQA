@@ -1,11 +1,17 @@
 'use client';
 
-import { repoSettingsSchema, settingsErrors, type RepoSettings } from '@qa/shared/settings';
+import {
+  repoSettingsSchema,
+  settingsErrors,
+  STRICTNESS,
+  type RepoSettings,
+} from '@qa/shared/settings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { formatDate } from '@/components/run-status';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import {
   getRepos,
   getSettings,
@@ -32,7 +38,20 @@ type Form = Record<(typeof STEPS)[number]['key'], string> & {
   stagingUrl: string;
   productionUrls: string;
   smokePages: string;
+  reviewEnabled: boolean;
+  reviewOnPush: boolean;
+  strictness: string;
+  maxInline: string;
+  ignorePaths: string;
+  /** Empty = no monthly limit. */
+  monthlyCalls: string;
 };
+
+const STRICTNESS_HINT = {
+  low: 'only P0 inline',
+  medium: 'P0 and P1 inline',
+  high: 'P0, P1 and P2 inline',
+} as const;
 
 const toForm = (s: RepoSettings): Form => ({
   ...s.models,
@@ -40,6 +59,12 @@ const toForm = (s: RepoSettings): Form => ({
   stagingUrl: s.target.stagingUrl ?? '',
   productionUrls: s.target.productionUrls.join('\n'),
   smokePages: s.smoke.pages.join('\n'),
+  reviewEnabled: s.review.enabled,
+  reviewOnPush: s.review.onPush,
+  strictness: s.review.strictness,
+  maxInline: String(s.review.maxInline),
+  ignorePaths: s.review.ignorePaths.join('\n'),
+  monthlyCalls: s.review.monthlyCalls === undefined ? '' : String(s.review.monthlyCalls),
 });
 
 const lines = (text: string) =>
@@ -56,6 +81,14 @@ const fromForm = (f: Form) => ({
     productionUrls: lines(f.productionUrls),
   },
   smoke: { pages: lines(f.smokePages) },
+  review: {
+    enabled: f.reviewEnabled,
+    onPush: f.reviewOnPush,
+    strictness: f.strictness,
+    maxInline: Number(f.maxInline),
+    ignorePaths: lines(f.ignorePaths),
+    ...(f.monthlyCalls.trim() && { monthlyCalls: Number(f.monthlyCalls) }),
+  },
 });
 
 /** Settings per repo (QA-25), checked with the same schema the API uses. */
@@ -144,10 +177,12 @@ function SettingsForm({ repo }: { repo: string }) {
   }
   if (!form || !current.data) return <Skeleton className="h-96 w-full" />;
 
-  const set = (key: keyof Form) => (value: string) => {
-    setForm({ ...form, [key]: value });
-    save.reset();
-  };
+  const set =
+    <K extends keyof Form>(key: K) =>
+    (value: Form[K]) => {
+      setForm({ ...form, [key]: value });
+      save.reset();
+    };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -244,6 +279,81 @@ function SettingsForm({ repo }: { repo: string }) {
             className={`${input} h-20 py-2`}
             value={form.smokePages}
             onChange={(e) => set('smokePages')(e.target.value)}
+          />
+        </Field>
+      </Fieldset>
+
+      <Fieldset
+        title="Code review"
+        hint="Reviews run on the verdictqa-review label or an @verdictqa review comment. Add .verdictqa/rules.md to the repo for team rules."
+      >
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-sm font-medium">Review code in this repo</span>
+          <Switch checked={form.reviewEnabled} onCheckedChange={set('reviewEnabled')} />
+        </label>
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-sm font-medium">
+            Review new commits
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              while the PR has the label
+            </span>
+          </span>
+          <Switch checked={form.reviewOnPush} onCheckedChange={set('reviewOnPush')} />
+        </label>
+        <Field
+          label="Strictness"
+          hint={STRICTNESS_HINT[form.strictness as keyof typeof STRICTNESS_HINT]}
+          error={error('review.strictness')}
+        >
+          <select
+            className={`${input} max-w-40`}
+            value={form.strictness}
+            onChange={(e) => set('strictness')(e.target.value)}
+          >
+            {STRICTNESS.map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="Inline comments per review"
+          hint="The rest are listed in the summary."
+          error={error('review.maxInline')}
+        >
+          <input
+            className={`${input} max-w-32`}
+            type="number"
+            min={1}
+            max={50}
+            value={form.maxInline}
+            onChange={(e) => set('maxInline')(e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Model calls per month"
+          hint="For code review in this repo. Leave empty for no limit."
+          error={error('review.monthlyCalls')}
+        >
+          <input
+            className={`${input} max-w-32`}
+            type="number"
+            min={1}
+            placeholder="no limit"
+            value={form.monthlyCalls}
+            onChange={(e) => set('monthlyCalls')(e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Ignore paths"
+          hint="One glob per line, e.g. docs/** or *.sql. Never reviewed."
+          error={error('review.ignorePaths')}
+        >
+          <textarea
+            className={`${input} h-20 py-2`}
+            value={form.ignorePaths}
+            onChange={(e) => set('ignorePaths')(e.target.value)}
           />
         </Field>
       </Fieldset>
