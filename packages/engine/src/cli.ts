@@ -12,6 +12,7 @@ import { runTickets, type RunTicketsOptions } from './run';
 import { RunError } from './runner';
 import { assertSafeTarget, TargetError } from './target';
 import { loadTicketsFile, ticketsFileSource } from './tickets-file';
+import { assertNotBlockedByVercel, vercelBypassHeaders } from './vercel';
 
 const DEFAULT_BASE_URL = 'http://localhost:5173';
 
@@ -74,6 +75,8 @@ interface Context {
   root: string;
   testsDir: string;
   baseUrl: string;
+  /** Sent with every request to the app (the Vercel protection bypass, when configured). */
+  headers: Record<string, string>;
 }
 
 type Command = (context: Context) => Promise<number>;
@@ -139,6 +142,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
       root,
       testsDir: values.out ? path.resolve(io.cwd, values.out) : path.join(root, 'tests', 'qa'),
       baseUrl: values['base-url'] ?? config.target.stagingUrl ?? DEFAULT_BASE_URL,
+      headers: vercelBypassHeaders(io.env),
     };
     return await entry.command(context);
   } catch (error) {
@@ -182,6 +186,7 @@ async function parseCommand({ io, values, keys, lookup, ask, config }: Context):
 
 async function generateCommand(context: Context): Promise<number> {
   const { io, values } = context;
+  await assertNotBlockedByVercel(context.baseUrl, { headers: context.headers, fetch: io.fetch });
   const results = await generateSpecs(context.keys, {
     getTicket: context.lookup,
     ask: context.ask,
@@ -189,6 +194,7 @@ async function generateCommand(context: Context): Promise<number> {
     baseUrl: context.baseUrl,
     outDir: context.testsDir,
     fetch: io.fetch,
+    headers: context.headers,
     log: io.stderr,
   });
   if (values.json) {
@@ -207,6 +213,7 @@ async function generateCommand(context: Context): Promise<number> {
 async function runCommand(context: Context): Promise<number> {
   const { io, values, config } = context;
   assertSafeTarget(context.baseUrl, config.target);
+  await assertNotBlockedByVercel(context.baseUrl, { headers: context.headers, fetch: io.fetch });
   const { specs, run } = await runTickets(context.keys, {
     getTicket: context.lookup,
     ask: context.ask,
@@ -217,6 +224,7 @@ async function runCommand(context: Context): Promise<number> {
     runsDir: path.join(context.root, 'runs'),
     regenerate: values.regenerate,
     fetch: io.fetch,
+    headers: context.headers,
     runPlaywright: io.runPlaywright,
     log: io.stderr,
   });

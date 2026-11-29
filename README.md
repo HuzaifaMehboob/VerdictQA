@@ -106,6 +106,23 @@ For each ticket, `qa run`:
 preview. Generated tests create and delete data, so any other URL needs
 `target.allowProduction: true`.
 
+#### Protected Vercel previews
+
+Vercel puts a login (Deployment Protection) in front of preview URLs. To let
+tests through:
+
+1. In Vercel → **Settings → Deployment Protection → Protection Bypass for Automation**, create a secret.
+2. Put it in `.env` as `VERCEL_AUTOMATION_BYPASS_SECRET=...`.
+
+`qa` and `playwright.config.ts` then send it as Vercel's
+`x-vercel-protection-bypass` header on every request. Before generating or
+running, `qa` checks whether the login is still in front of the URL and stops
+with a clear message if it is, instead of failing every test against the login
+page.
+
+Playwright traces record request headers, so traces in `runs/` (git-ignored)
+can contain the secret. Don't share them publicly.
+
 Plain Playwright works too: `npm run test:e2e` starts the local demo app on
 :5173 and runs `tests/qa`, and `BASE_URL=https://... npx playwright test` runs
 against another URL. In PowerShell, use `$env:BASE_URL="https://..."`.

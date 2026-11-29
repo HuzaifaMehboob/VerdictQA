@@ -32,4 +32,5 @@ export { criterionTag, parseCriterionTag, tagTestTitle, taggedTitle } from './ta
 export type { CriterionRef } from './tags';
 export { assertSafeTarget, TargetError } from './target';
 export { loadTicketsFile, parseTicketsMarkdown, ticketsFileSource } from './tickets-file';
+export { assertNotBlockedByVercel, VERCEL_BYPASS_ENV, vercelBypassHeaders } from './vercel';
 export { run } from './cli';
