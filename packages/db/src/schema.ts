@@ -167,8 +167,8 @@ export const reviews = sqliteTable('reviews', {
     .notNull()
     .references(() => repos.id),
   pr: integer('pr').notNull(),
-  /** What asked for it. */
-  trigger: text('trigger', { enum: ['label', 'comment'] }).notNull(),
+  /** What asked for it: the label, an `@verdictqa review` comment, or a push to a labelled PR. */
+  trigger: text('trigger', { enum: ['label', 'comment', 'push'] }).notNull(),
   status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
     .notNull()
     .default('queued'),
@@ -177,6 +177,13 @@ export const reviews = sqliteTable('reviews', {
   headSha: text('head_sha'),
   /** The review's summary, as posted. */
   summary: text('summary'),
+  /** 0 (do not merge) to 5 (safe to merge), from the reviewer. */
+  confidence: integer('confidence'),
+  /**
+   * A hash of each reviewable file's diff at this commit. The next review of
+   * the PR skips files whose hash is unchanged (week 14).
+   */
+  fileHashes: text('file_hashes', { mode: 'json' }).$type<Record<string, string>>(),
   /** Link to the GitHub review (or to the comment explaining why none was posted). */
   reviewUrl: text('review_url'),
   usageCalls: integer('usage_calls'),
@@ -200,6 +207,8 @@ export const findings = sqliteTable('findings', {
   severity: text('severity', { enum: ['P0', 'P1', 'P2'] }).notNull(),
   title: text('title').notNull(),
   body: text('body').notNull(),
+  /** A replacement for the commented line, posted as a GitHub suggestion. */
+  suggestion: text('suggestion'),
   /** Posted as an inline comment on its line; otherwise listed in the summary. */
   inline: integer('inline', { mode: 'boolean' }).notNull(),
   ...timestamps,
