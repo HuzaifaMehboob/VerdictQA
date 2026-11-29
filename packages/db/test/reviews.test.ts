@@ -93,6 +93,57 @@ describe('ReviewStore', () => {
     expect(store.postedFindings(REPO, 8).map((f) => f.title)).toEqual(['First', 'Second']);
   });
 
+  it("counts this month's review calls per repo", () => {
+    const done = (repo: string, calls: number) => {
+      const { id } = store.add({ ...review, repo });
+      store.takeNext();
+      store.finish(id, {
+        headSha: 's',
+        summary: '',
+        reviewUrl: 'u',
+        usage: { calls, tokens: 1, costUsd: 0 },
+        fileHashes: {},
+        findings: [],
+      });
+    };
+    done(REPO, 2);
+    done(REPO, 3);
+    done('acme/other', 9);
+    expect(store.callsThisMonth(REPO)).toBe(5);
+    // Next month starts from zero.
+    const nextMonth = new Date();
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1, 1);
+    expect(store.callsThisMonth(REPO, nextMonth)).toBe(0);
+  });
+
+  it('lists reviews of the given repos, newest first, with their findings', () => {
+    const first = store.add(review);
+    store.takeNext();
+    store.finish(first.id, {
+      headSha: 'abc',
+      summary: 'One bug.',
+      reviewUrl: 'u',
+      usage: { calls: 2, tokens: 10, costUsd: 0.03 },
+      confidence: 1,
+      fileHashes: {},
+      findings: [{ path: 'a.js', line: 3, severity: 'P0', title: 'Bug', body: 'b', inline: true }],
+    });
+    store.add({ ...review, pr: 9 });
+    store.add({ ...review, repo: 'someone/else' });
+
+    const page = store.list({ repos: [REPO] });
+    expect(page.total).toBe(2);
+    expect(page.reviews.map((r) => r.pr)).toEqual([9, 8]);
+    expect(page.reviews[1]).toMatchObject({
+      confidence: 1,
+      usage: { calls: 2, costUsd: 0.03 },
+      findings: [{ path: 'a.js', line: 3, severity: 'P0', title: 'Bug', inline: true }],
+    });
+    expect(store.list({ repos: [REPO], repo: 'ACME/SHOP' }).total).toBe(2);
+    expect(store.list({ repos: [REPO], repo: 'someone/else' }).total).toBe(0);
+    expect(store.list({ repos: [] }).total).toBe(0);
+  });
+
   it(`retries a crash until ${MAX_ATTEMPTS} attempts, then fails`, () => {
     const { id } = store.add(review);
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {

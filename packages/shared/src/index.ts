@@ -16,7 +16,9 @@ export {
   modelsSchema,
   repoSettingsSchema,
   settingsErrors,
+  reviewSettingsSchema,
   smokeSchema,
+  STRICTNESS,
   usageSchema,
 } from './settings';
-export type { RepoSettings, RepoSettingsInput } from './settings';
+export type { RepoSettings, RepoSettingsInput, ReviewSettings, Strictness } from './settings';
