@@ -2,6 +2,33 @@
 
 What changed each week, and what was verified.
 
+## Week 14 · Review signal quality
+
+**Done when:** "re-pushing an unchanged PR costs no model calls" and "a noisy
+PR posts at most 10 comments". Both met, live in Docker.
+
+- **Verifier:** after the review, one Haiku call (the `parse` model, with the same read-only tools) checks every finding and drops what it can't confirm. There's no call when there are no findings. The review itself gets the budget first; the verifier only runs if a call is left.
+- **Inline cap and severity floor:** only P0 and P1 on diff lines go inline, most severe first, at most 10. P2 findings, findings outside the diff and anything over the cap are listed in the summary (up to 20).
+- **No repeats:** findings already posted on the PR (same file, and the same line or title) are dropped and counted ("2 already reported").
+- **Only what changed:** each review stores a hash of every reviewed file's diff (`reviews.file_hashes`). The next review skips files whose hash is unchanged, so an unchanged PR makes no call and needs no checkout.
+- **Push trigger:** new commits on a PR labelled `verdictqa-review` queue a review. A push that changed nothing new posts nothing. `decideReview` is now separate from the QA decision, so one push can queue both.
+- **Suggestions and confidence:** one-line fixes become GitHub `suggestion` blocks (dropped if they could break out of the fence), and the summary shows a 0–5 merge confidence.
+- **Budget:** a review stays within `usage.maxPerRun` calls; chunks over the budget are listed as not reviewed and keep no hash, so the next review covers them.
+
+### Verified
+
+| Check                                                                         | Result                                                                                                                                                             |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@verdictqa review` on PR #8 with the new code (no hashes from older reviews) | Sonnet review + Haiku verify (2 calls, ~$0.022). The delete bug was confirmed, then recognised as **already reported**: no duplicate comment. Merge confidence 0/5 |
+| `@verdictqa review` on PR #8 again (unchanged)                                | **0 model calls, no checkout**: "1 file unchanged since the last review"                                                                                           |
+| PR #18 (test, do not merge): one file with about 14 bugs                      | **Exactly 10 inline** (8 P0 first, then P1), 3 P1 in the summary, **8 with one-click suggestions**, 1 dropped by the verifier. 2 calls, ~$0.026                    |
+| Tests                                                                         | 272 pass (14 new or changed for week 14)                                                                                                                           |
+
+### Notes
+
+- Writing the budget test exposed that a budget of 1 call went to the verifier and left nothing reviewed. Now the review is always first, and the verifier runs only when a call is left.
+- The per-repo monthly budget moves to week 15, where review settings live.
+
 ## Week 13 · Code review MVP
 
 **Done when:** "the planted bug in PR #8 gets an inline comment on the right

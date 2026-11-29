@@ -10,6 +10,7 @@ export type {
   FindingInput,
   FinishReviewInput,
   NewReview,
+  PostedFinding,
   Review,
   ReviewStatus,
   Severity,

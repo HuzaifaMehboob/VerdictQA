@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Reads a unified diff, as GitHub returns it for a pull request, into files
  * and hunks. Two things matter for a review: which new-side lines a comment
@@ -87,4 +89,12 @@ export function parseDiff(diff: string): DiffFile[] {
   }
   close();
   return files;
+}
+
+/**
+ * A short hash of a file's changes in the PR. Equal hashes on a later review
+ * mean the file's diff did not change, so it needs no new model call.
+ */
+export function diffHash(file: DiffFile): string {
+  return createHash('sha256').update(`${file.path}\n${file.numbered}`).digest('hex').slice(0, 16);
 }

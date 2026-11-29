@@ -2,6 +2,8 @@ import type { AskClaudeRequest } from '@qa/engine';
 import { describe, expect, it, vi } from 'vitest';
 import {
   chunkFiles,
+  diffHash,
+  dropPosted,
   gateFiles,
   inlineCommentBody,
   neutralize,
@@ -140,20 +142,26 @@ describe('gateFiles and chunkFiles', () => {
 describe('parseReviewAnswer and placeFindings', () => {
   it('accepts a fenced JSON answer and rejects a bad one', () => {
     const answer = parseReviewAnswer(
-      '```json\n{"summary":"Adds tax.","findings":[' + JSON.stringify(finding()) + ']}\n```',
+      '```json\n{"summary":"Adds tax.","confidence":3,"findings":[' +
+        JSON.stringify(finding({ suggestion: '  return sum;' })) +
+        ']}\n```',
     );
-    expect(answer.findings).toHaveLength(1);
-    expect(() => parseReviewAnswer('{"summary":"x","findings":[{"path":"a"}]}')).toThrow(
+    expect(answer).toMatchObject({ confidence: 3, findings: [{ suggestion: '  return sum;' }] });
+    expect(() =>
+      parseReviewAnswer('{"summary":"x","confidence":3,"findings":[{"path":"a"}]}'),
+    ).toThrow(ReviewAnswerError);
+    expect(() => parseReviewAnswer('{"summary":"x","confidence":9,"findings":[]}')).toThrow(
       ReviewAnswerError,
     );
   });
 
-  it('puts findings on diff lines inline, the rest in the summary, most severe first', () => {
+  it('posts only P0 and P1 on diff lines inline, most severe first; the rest go in the summary', () => {
     const files = gateFiles(parseDiff(DIFF)).files;
     const placed = placeFindings(
       [
         finding({ severity: 'P2', line: 11 }),
         finding({ severity: 'P0', line: 12 }),
+        finding({ line: 13 }),
         finding({ line: 99 }),
         finding({ path: 'src/checkout.js', line: 3 }),
       ],
@@ -161,12 +169,52 @@ describe('parseReviewAnswer and placeFindings', () => {
     );
     expect(placed.inline.map((f) => [f.severity, f.line])).toEqual([
       ['P0', 12],
-      ['P2', 11],
+      ['P1', 13],
     ]);
-    expect(placed.general.map((f) => `${f.path}:${f.line}`)).toEqual([
-      'src/cart.js:99',
-      'src/checkout.js:3',
+    expect(placed.general.map((f) => `${f.severity} ${f.path}:${f.line}`)).toEqual([
+      'P1 src/cart.js:99',
+      'P1 src/checkout.js:3',
+      'P2 src/cart.js:11',
     ]);
+  });
+
+  it('caps the inline comments at 10 by default', () => {
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const many = Array.from({ length: 14 }, (_, i) =>
+      finding({ line: 10 + (i % 5), title: `Bug ${i}`, severity: i < 3 ? 'P0' : 'P1' }),
+    );
+    const placed = placeFindings(many, files);
+    expect(placed.inline).toHaveLength(10);
+    expect(placed.inline.slice(0, 3).every((f) => f.severity === 'P0')).toBe(true);
+    expect(placed.general).toHaveLength(4);
+  });
+
+  it('drops findings already posted on the same line or with the same title', () => {
+    const { fresh, repeated } = dropPosted(
+      [
+        finding({ line: 12 }),
+        finding({ line: 40, title: 'tax added TWICE ' }),
+        finding({ line: 40, title: 'New bug' }),
+        finding({ path: 'src/other.js', line: 12 }),
+      ],
+      [{ path: 'src/cart.js', line: 12, title: 'Tax added twice' }],
+    );
+    expect(fresh.map((f) => `${f.path}:${f.line} ${f.title}`)).toEqual([
+      'src/cart.js:40 New bug',
+      'src/other.js:12 Tax added twice',
+    ]);
+    expect(repeated).toHaveLength(2);
+  });
+});
+
+describe('diffHash', () => {
+  it('is the same for the same changes and differs when they change', () => {
+    const [cart] = gateFiles(parseDiff(DIFF)).files;
+    const again = gateFiles(parseDiff(DIFF)).files[0]!;
+    expect(diffHash(cart!)).toBe(diffHash(again));
+    expect(diffHash({ ...again, numbered: `${again.numbered}\n+    15 | x` })).not.toBe(
+      diffHash(cart!),
+    );
   });
 });
 
@@ -178,7 +226,14 @@ describe('formatting', () => {
     );
   });
 
-  it('writes the review body with counts, findings off the diff and skipped files', () => {
+  it('adds the fix as a GitHub suggestion, unless it could break out of the fence', () => {
+    expect(inlineCommentBody(finding({ suggestion: '  return sum;\n' }))).toBe(
+      '**P1 · Tax added twice**\n\ncheckout.js adds tax again.\n\n```suggestion\n  return sum;\n```',
+    );
+    expect(inlineCommentBody(finding({ suggestion: '```\nevil' }))).not.toContain('suggestion');
+  });
+
+  it('writes the review body with counts, confidence, notes and skipped files', () => {
     const body = reviewBody({
       summary: 'Adds tax to the total.',
       inline: [finding({ severity: 'P0' })],
@@ -186,9 +241,18 @@ describe('formatting', () => {
       skipped: [{ path: 'package-lock.json', reason: 'lockfile' }],
       reviewedFiles: 3,
       sha: 'abcdef1234567',
+      confidence: 2,
+      rejected: 1,
+      repeated: 2,
+      unchangedFiles: 4,
     });
     expect(body.startsWith(REVIEW_MARKER)).toBe(true);
-    expect(body).toContain('**2 findings** in 3 files · 1 P0 · 1 P1 · 1 inline, 1 below');
+    expect(body).toContain(
+      '**2 findings** in 3 files · 1 P0 · 1 P1 · 1 inline, 1 below · merge confidence **2/5**',
+    );
+    expect(body).toContain(
+      '1 finding dropped by the verifier · 2 already reported · 4 files unchanged since the last review',
+    );
     expect(body).toContain(
       '- **P1 · Tax added twice** (`src/checkout.js:3`): checkout.js adds tax again.',
     );
@@ -196,7 +260,7 @@ describe('formatting', () => {
     expect(body).toContain('Commit abcdef1');
   });
 
-  it('says so when nothing was found', () => {
+  it('says so when nothing new was found', () => {
     const body = reviewBody({
       summary: '',
       inline: [],
@@ -205,12 +269,18 @@ describe('formatting', () => {
       reviewedFiles: 1,
       sha: 'abc',
     });
-    expect(body).toContain('No problems found in 1 file.');
+    expect(body).toContain('No new problems found in 1 file.');
+    expect(body).not.toContain('merge confidence');
   });
 });
 
 describe('reviewDiff', () => {
-  const answer = (findings: Finding[]) => JSON.stringify({ summary: 'Adds tax.', findings });
+  const answer = (findings: Finding[], confidence = 3) =>
+    JSON.stringify({ summary: 'Adds tax.', confidence, findings });
+  const verdicts = (...confirmed: boolean[]) =>
+    JSON.stringify({
+      verdicts: confirmed.map((ok, index) => ({ index, confirmed: ok, reason: 'checked' })),
+    });
 
   it('asks once per chunk with read-only tools in the checkout, then places the findings', async () => {
     const ask = vi.fn(async (_request: AskClaudeRequest) => answer([finding()]));
@@ -231,9 +301,106 @@ describe('reviewDiff', () => {
     });
     expect(request.prompt).toContain('+    12 |   return sum + tax;');
     expect(request.prompt).not.toContain('package-lock.json');
-    expect(result).toMatchObject({ summary: 'Adds tax.', general: [] });
+    expect(result).toMatchObject({ summary: 'Adds tax.', general: [], confidence: 3 });
     expect(result.inline).toHaveLength(1);
     expect(result.files).toHaveLength(3);
+    expect(Object.keys(result.fileHashes)).toEqual(['src/cart.js', 'src/new.js', 'b.ts']);
+  });
+
+  it('lets the verifier drop findings it cannot confirm', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(answer([finding({ line: 12 }), finding({ line: 11, title: 'Wrong' })]))
+      .mockResolvedValueOnce(verdicts(true, false));
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'sonnet',
+      verifyModel: 'haiku',
+      repoDir: '/work/repo',
+    });
+    expect(ask.mock.calls[1]![0]).toMatchObject({
+      model: 'haiku',
+      label: 'verify',
+      tools: ['Read', 'Grep', 'Glob'],
+    });
+    expect(ask.mock.calls[1]![0].prompt).toContain('1. [P1] src/cart.js:11: Wrong');
+    expect(result.inline.map((f) => f.line)).toEqual([12]);
+    expect(result.rejected).toBe(1);
+  });
+
+  it('skips the verifier call when there is nothing to verify', async () => {
+    const ask = vi.fn(async () => answer([]));
+    await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', verifyModel: 'v', repoDir: '.' });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes no model call when every file is unchanged since the last review', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => answer([finding()]));
+    const first = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
+    ask.mockClear();
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      previous: { fileHashes: first.fileHashes },
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(again).toMatchObject({ files: [], inline: [], general: [] });
+    expect(again.unchanged).toEqual(['src/cart.js', 'src/new.js', 'b.ts']);
+    expect(again.confidence).toBeUndefined();
+    expect(again.fileHashes).toEqual(first.fileHashes);
+  });
+
+  it('reviews only the files that changed, and does not repeat posted findings', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => answer([finding()]));
+    const first = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
+    const { 'src/cart.js': _cart, ...others } = first.fileHashes;
+    ask.mockClear();
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      previous: {
+        fileHashes: others,
+        findings: [{ path: 'src/cart.js', line: 12, title: 'Tax added twice' }],
+      },
+    });
+    expect(ask).toHaveBeenCalledOnce();
+    expect(ask.mock.calls[0]![0].prompt).toContain('### src/cart.js');
+    expect(ask.mock.calls[0]![0].prompt).not.toContain('### src/new.js');
+    expect(again.inline).toEqual([]);
+    expect(again.repeated).toBe(1);
+  });
+
+  it('stays within the call budget, keeping one call for the verifier', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(answer([finding()]))
+      .mockResolvedValueOnce(verdicts(true));
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      maxCalls: 2,
+      maxChunkChars: Math.max(...files.map((f) => f.numbered.length)),
+    });
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(
+      result.skipped.filter((s) => s.reason === "over this review's call budget"),
+    ).toHaveLength(2);
+    // Files never reviewed get no hash, so the next review still covers them.
+    expect(Object.keys(result.fileHashes)).toEqual(['src/cart.js']);
   });
 
   it('retries once on an invalid answer', async () => {

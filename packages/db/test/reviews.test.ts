@@ -46,6 +46,8 @@ describe('ReviewStore', () => {
       summary: '1 issue',
       reviewUrl: 'https://github.com/acme/shop/pull/8#pullrequestreview-1',
       usage: { calls: 1, tokens: 9000, costUsd: 0.04 },
+      confidence: 2,
+      fileHashes: { 'app.js': 'h1' },
       findings: [
         {
           path: 'app.js',
@@ -53,6 +55,7 @@ describe('ReviewStore', () => {
           severity: 'P0',
           title: 'Delete does nothing',
           body: 'The confirm handler never removes the item.',
+          suggestion: '  items = items.filter((i) => i.id !== id);',
           inline: true,
         },
       ],
@@ -61,6 +64,33 @@ describe('ReviewStore', () => {
     expect(store.findings(id)).toEqual([
       expect.objectContaining({ path: 'app.js', line: 42, severity: 'P0', inline: true }),
     ]);
+    expect(store.findings(id)[0]!.suggestion).toContain('items.filter');
+  });
+
+  it("remembers the PR's latest file hashes and posted findings", () => {
+    const finish = (id: number, hashes: Record<string, string>, title: string) =>
+      store.finish(id, {
+        headSha: 'sha',
+        summary: '',
+        reviewUrl: 'u',
+        fileHashes: hashes,
+        findings: [{ path: 'a.js', line: 3, severity: 'P1', title, body: 'b', inline: true }],
+      });
+    expect(store.lastFileHashes(REPO, 8)).toBeUndefined();
+
+    const first = store.add(review);
+    store.takeNext();
+    finish(first.id, { 'a.js': 'old' }, 'First');
+    const second = store.add(review);
+    store.takeNext();
+    finish(second.id, { 'a.js': 'new' }, 'Second');
+    // Another PR's review does not count.
+    const other = store.add({ ...review, pr: 9 });
+    store.takeNext();
+    finish(other.id, { 'a.js': 'other' }, 'Other');
+
+    expect(store.lastFileHashes(REPO, 8)).toEqual({ 'a.js': 'new' });
+    expect(store.postedFindings(REPO, 8).map((f) => f.title)).toEqual(['First', 'Second']);
   });
 
   it(`retries a crash until ${MAX_ATTEMPTS} attempts, then fails`, () => {

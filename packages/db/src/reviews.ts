@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
@@ -19,7 +19,7 @@ export interface NewReview {
   repo: string;
   pr: number;
   installationId: number;
-  trigger: 'label' | 'comment';
+  trigger: 'label' | 'comment' | 'push';
 }
 
 export interface Review extends NewReview {
@@ -40,8 +40,17 @@ export interface FindingInput {
   severity: Severity;
   title: string;
   body: string;
+  /** A replacement for the commented line, posted as a GitHub suggestion. */
+  suggestion?: string;
   /** Posted inline on its line, or listed in the summary. */
   inline: boolean;
+}
+
+/** A finding already posted on a PR, for not posting it again. */
+export interface PostedFinding {
+  path: string;
+  line: number;
+  title: string;
 }
 
 export interface FinishReviewInput {
@@ -49,6 +58,10 @@ export interface FinishReviewInput {
   summary: string;
   reviewUrl: string;
   usage?: { calls: number; tokens: number; costUsd: number };
+  /** 0 (do not merge) to 5 (safe to merge). */
+  confidence?: number;
+  /** A hash of each reviewable file's diff, so the next review skips unchanged files. */
+  fileHashes: Record<string, string>;
   findings: FindingInput[];
 }
 
@@ -141,6 +154,8 @@ export class ReviewStore {
           usageCalls: input.usage?.calls ?? null,
           usageTokens: input.usage?.tokens ?? null,
           usageCostUsd: input.usage?.costUsd ?? null,
+          confidence: input.confidence ?? null,
+          fileHashes: input.fileHashes,
           error: null,
           updatedAt: now(),
           finishedAt: now(),
@@ -149,7 +164,13 @@ export class ReviewStore {
         .run();
       if (input.findings.length > 0) {
         tx.insert(findings)
-          .values(input.findings.map((finding) => ({ reviewId: id, ...finding })))
+          .values(
+            input.findings.map((finding) => ({
+              reviewId: id,
+              ...finding,
+              suggestion: finding.suggestion ?? null,
+            })),
+          )
           .run();
       }
     });
@@ -179,8 +200,42 @@ export class ReviewStore {
     return status;
   }
 
+  /** The file hashes of the PR's latest finished review, if any recorded them. */
+  lastFileHashes(repo: string, pr: number): Record<string, string> | undefined {
+    const row = this.db
+      .select({ fileHashes: reviews.fileHashes })
+      .from(reviews)
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(
+        and(
+          eq(repos.name, repo),
+          eq(reviews.pr, pr),
+          eq(reviews.status, 'done'),
+          isNotNull(reviews.fileHashes),
+        ),
+      )
+      .orderBy(desc(reviews.id))
+      .limit(1)
+      .get();
+    return row?.fileHashes ?? undefined;
+  }
+
+  /** Every finding already posted on the PR, by any earlier review. */
+  postedFindings(repo: string, pr: number): PostedFinding[] {
+    return this.db
+      .select({ path: findings.path, line: findings.line, title: findings.title })
+      .from(findings)
+      .innerJoin(reviews, eq(findings.reviewId, reviews.id))
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(and(eq(repos.name, repo), eq(reviews.pr, pr), eq(reviews.status, 'done')))
+      .all();
+  }
+
   /** The findings a review recorded, in the order they were saved. */
-  findings(reviewId: number): (FindingInput & { id: number })[] {
+  findings(reviewId: number): (Omit<FindingInput, 'suggestion'> & {
+    id: number;
+    suggestion: string | null;
+  })[] {
     return this.db
       .select({
         id: findings.id,
@@ -189,6 +244,7 @@ export class ReviewStore {
         severity: findings.severity,
         title: findings.title,
         body: findings.body,
+        suggestion: findings.suggestion,
         inline: findings.inline,
       })
       .from(findings)

@@ -45,7 +45,8 @@ ${diff}
 
 Reply with only this JSON object:
 {"summary": "<1-3 sentences: what the change does and its main risk, or that you found no problems>",
- "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>"}]}
+ "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
+ "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]}
 
 Severity: P0 = breaks behaviour, loses data or is unsafe; P1 = a bug in some cases or a broken contract; P2 = worth a second look.
 Point every finding at a numbered line of this diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.
