@@ -1,0 +1,71 @@
+# VerdictQA: API (webhooks + dashboard API), worker (runs the tests) and the
+# dashboard, sharing one `data` volume for SQLite, screenshots and the Claude
+# Code login. Before `docker compose up`: fill in .env and qa.config.yaml
+# (see the README's "Run with Docker").
+x-app: &app
+  build: .
+  image: verdictqa:local
+  init: true
+  env_file: .env
+  restart: unless-stopped
+  volumes:
+    - data:/app/data
+    - ./qa.config.yaml:/app/qa.config.yaml:ro
+
+services:
+  api:
+    <<: *app
+    command: api
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - '3000:3000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    <<: *app
+    command: worker
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
+    environment:
+      GITHUB_PRIVATE_KEY_PATH: /app/github-app.pem
+    volumes:
+      - data:/app/data
+      - ./qa.config.yaml:/app/qa.config.yaml:ro
+      - ${GITHUB_PRIVATE_KEY_PATH:?set GITHUB_PRIVATE_KEY_PATH in .env}:/app/github-app.pem:ro
+    depends_on:
+      api:
+        # The API applies database migrations before the worker opens it.
+        condition: service_healthy
+
+  web:
+    <<: *app
+    command: web
+    ports:
+      - '3001:3001'
+    depends_on:
+      - api
+
+  # Forwards GitHub webhooks from smee.io when the API has no public URL:
+  # docker compose --profile smee up
+  smee:
+    <<: *app
+    command: smee
+    profiles: [smee]
+    environment:
+      SMEE_TARGET: http://api:3000/webhooks/github
+    depends_on:
+      - api
+
+volumes:
+  data:

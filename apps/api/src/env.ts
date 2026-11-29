@@ -8,6 +8,8 @@ export const API_ENV = Symbol('API_ENV');
 
 export interface ApiEnv {
   port: number;
+  /** Address to listen on: 127.0.0.1 locally, 0.0.0.0 inside Docker. */
+  host: string;
   /** The repo root (where qa.config.yaml is); stored artifact paths are relative to it. */
   root: string;
   /** The GitHub App's webhook secret, used to check X-Hub-Signature-256. */
@@ -55,6 +57,7 @@ const optional = z
 
 const apiSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
+  HOST: z.string().trim().default('127.0.0.1'),
   GITHUB_WEBHOOK_SECRET: required,
   QA_DB_PATH: optional,
   QA_ARTIFACTS_DIR: optional,
@@ -95,9 +98,9 @@ function parse<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv, what: str
   return result.data;
 }
 
-const dbPathFor = (root: string, value: string | undefined) =>
+export const dbPathFor = (root: string, value: string | undefined) =>
   path.resolve(root, value ?? path.join('data', 'qa.db'));
-const artifactsDirFor = (root: string, value: string | undefined) =>
+export const artifactsDirFor = (root: string, value: string | undefined) =>
   path.resolve(root, value ?? path.join('data', 'artifacts'));
 
 /** Settings for the webhook server. `root` is the repo root (where qa.config.yaml is). */
@@ -105,6 +108,7 @@ export function parseApiEnv(env: NodeJS.ProcessEnv, root: string): ApiEnv {
   const data = parse(apiSchema, env, 'API');
   return {
     port: data.PORT,
+    host: data.HOST,
     root,
     webhookSecret: data.GITHUB_WEBHOOK_SECRET,
     dbPath: dbPathFor(root, data.QA_DB_PATH),

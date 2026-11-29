@@ -1,0 +1,22 @@
+# Never in the image: secrets, local config, local data and build output.
+.env
+.env.*
+!.env.example
+*.pem
+qa.config.yaml
+data/
+runs/
+test-results/
+playwright-report/
+
+**/node_modules
+**/.next
+**/.vercel
+**/tsconfig.tsbuildinfo
+.git
+.github
+
+# The author's local notes.
+claude.md
+project-plan-files/
+apps/web/AGENTS.md

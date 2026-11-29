@@ -14,6 +14,6 @@ try {
 }
 
 const app = await createApp(env);
-await app.listen(env.port, '127.0.0.1');
+await app.listen(env.port, env.host);
 console.log(`API listening on http://localhost:${env.port} (webhooks: POST /webhooks/github)`);
 console.log(`Jobs go to ${env.dbPath}; start the worker with: npm run worker -w apps/api`);
