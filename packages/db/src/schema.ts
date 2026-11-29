@@ -1,0 +1,97 @@
+import { sql } from 'drizzle-orm';
+import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+/**
+ * The QA agent's database (QA-17). One row per repo the GitHub App is
+ * installed on, per queued job, per test run, per criterion result and per
+ * stored artifact.
+ */
+
+const timestamps = {
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
+};
+
+/** A repository the GitHub App can comment on. */
+export const repos = sqliteTable('repos', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  /** owner/name */
+  name: text('name').notNull().unique(),
+  installationId: integer('installation_id').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  ...timestamps,
+});
+
+/** A test run waiting for, or taken by, the worker (moved from week 6's plain SQLite table). */
+export const jobs = sqliteTable('jobs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  repoId: integer('repo_id')
+    .notNull()
+    .references(() => repos.id),
+  pr: integer('pr').notNull(),
+  sha: text('sha').notNull(),
+  /** Missing when the PR has no Jira key: the worker then posts a "no ticket" comment. */
+  ticket: text('ticket'),
+  status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
+    .notNull()
+    .default('queued'),
+  /** How many times the worker has started this job. */
+  attempts: integer('attempts').notNull().default(0),
+  /** The URL the tests ran against, once known. */
+  url: text('url'),
+  error: text('error'),
+  ...timestamps,
+  updatedAt: text('updated_at').notNull(),
+});
+
+/** One run of a ticket's tests against a URL. */
+export const runs = sqliteTable('runs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  jobId: integer('job_id').references(() => jobs.id),
+  repoId: integer('repo_id')
+    .notNull()
+    .references(() => repos.id),
+  pr: integer('pr').notNull(),
+  ticket: text('ticket').notNull(),
+  sha: text('sha').notNull(),
+  url: text('url').notNull(),
+  status: text('status', { enum: ['running', 'finished', 'crashed'] })
+    .notNull()
+    .default('running'),
+  /** The engine's run id, which is also the name of its folder under runs/. */
+  engineRunId: text('engine_run_id'),
+  usageCalls: integer('usage_calls'),
+  usageTokens: integer('usage_tokens'),
+  usageCostUsd: real('usage_cost_usd'),
+  error: text('error'),
+  startedAt: text('started_at').notNull(),
+  finishedAt: text('finished_at'),
+});
+
+/** One criterion's outcome in a run. */
+export const results = sqliteTable('results', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  runId: integer('run_id')
+    .notNull()
+    .references(() => runs.id, { onDelete: 'cascade' }),
+  criterionId: text('criterion_id'),
+  text: text('text').notNull(),
+  status: text('status', { enum: ['pass', 'fail', 'skip'] }).notNull(),
+  verdict: text('verdict', { enum: ['real_bug', 'broken_test', 'unknown'] }),
+  reason: text('reason'),
+  repaired: integer('repaired', { mode: 'boolean' }),
+  durationMs: integer('duration_ms').notNull(),
+});
+
+/** A file a run produced, such as a failure screenshot or trace. */
+export const artifacts = sqliteTable('artifacts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  runId: integer('run_id')
+    .notNull()
+    .references(() => runs.id, { onDelete: 'cascade' }),
+  resultId: integer('result_id').references(() => results.id, { onDelete: 'cascade' }),
+  type: text('type', { enum: ['screenshot', 'trace'] }).notNull(),
+  /** Relative to the repo root. */
+  path: text('path').notNull(),
+});
