@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { readSpecMeta, specPathFor, type TestRun } from '@qa/engine';
 import type { FinishRunInput } from '@qa/db';
 
@@ -10,7 +11,9 @@ export async function toFinishRunInput(
   run: TestRun,
   { testsDir, ticket }: { testsDir: string; ticket: string },
 ): Promise<FinishRunInput> {
-  const meta = await readSpecMeta(specPathFor(testsDir, ticket));
+  const spec = specPathFor(testsDir, ticket);
+  const meta = await readSpecMeta(spec);
+  const specSource = await readFile(spec, 'utf8').catch(() => undefined);
   const criterionText = new Map(meta?.criteria.map((c) => [c.id, c.text]));
 
   return {
@@ -21,7 +24,9 @@ export async function toFinishRunInput(
         tokens: run.usage.total.tokens,
         costUsd: run.usage.total.costUsd,
       },
+      usageByStep: run.usage.byStep,
     }),
+    ...(specSource && { specSource }),
     results: run.results.map((result) => ({
       ...(result.criterionId && { criterionId: result.criterionId }),
       text: (result.criterionId && criterionText.get(result.criterionId)) || result.title,

@@ -13,11 +13,15 @@ import { GitHubUserApi } from './github/user-api';
 import { GithubWebhooksController } from './github/webhooks.controller';
 import { HealthController } from './health.controller';
 import { MaskingLogger } from './masking-logger';
-import { DB, ReposController } from './repos.controller';
+import { DB, RepoAccess } from './auth/repo-access';
+import { ReposController } from './repos.controller';
+import { QA_CONFIG, RunsController } from './runs.controller';
+import { SettingsController } from './settings.controller';
+import { loadConfig, type QaConfig } from '@qa/shared';
 
 @Module({})
 export class AppModule {
-  static register(env: ApiEnv, db: Db, githubUser: GitHubUserApi): DynamicModule {
+  static register(env: ApiEnv, db: Db, githubUser: GitHubUserApi, config: QaConfig): DynamicModule {
     const sessions = env.dashboard ? new SessionStore(db, env.dashboard.encryptionKey) : null;
     return {
       module: AppModule,
@@ -27,6 +31,8 @@ export class AppModule {
         ArtifactsController,
         AuthController,
         ReposController,
+        RunsController,
+        SettingsController,
       ],
       providers: [
         { provide: API_ENV, useValue: env },
@@ -35,8 +41,10 @@ export class AppModule {
         { provide: DASHBOARD, useValue: env.dashboard ?? null },
         { provide: SESSIONS, useValue: sessions },
         { provide: GitHubUserApi, useValue: githubUser },
+        { provide: QA_CONFIG, useValue: config },
         RunQueue,
         SessionGuard,
+        RepoAccess,
       ],
     };
   }
@@ -53,6 +61,8 @@ export async function createApp(
     logger?: LoggerService | LogLevel[] | false;
     db?: Db;
     githubUser?: GitHubUserApi;
+    /** qa.config.yaml; loaded from the repo root when not given. */
+    config?: QaConfig;
   } = {},
 ): Promise<NestFastifyApplication> {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -60,6 +70,7 @@ export async function createApp(
       env,
       options.db ?? openDb(env.dbPath),
       options.githubUser ?? new GitHubUserApi(),
+      options.config ?? loadConfig({ cwd: env.root }),
     ),
     new FastifyAdapter(),
     { rawBody: true, logger: options.logger ?? new MaskingLogger() },

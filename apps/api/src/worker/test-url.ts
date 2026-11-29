@@ -47,7 +47,8 @@ export async function findPreviewUrl(
 ): Promise<string | undefined> {
   const url = new URL('https://api.vercel.com/v6/deployments');
   url.searchParams.set('projectId', vercel.project);
-  url.searchParams.set('limit', '20');
+  // Ask for this commit only: a re-run of an older PR is past the latest deployments.
+  url.searchParams.set('sha', sha);
   if (vercel.team) url.searchParams.set('slug', vercel.team);
 
   const deadline = Date.now() + waitMs;

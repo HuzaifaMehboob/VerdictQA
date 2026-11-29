@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
 import { RunQueue } from '../src/github/run-queue.service';
+import { testConfig } from './test-config';
 import { JobStore, openDb } from '@qa/db';
 
 const secret = 'test-webhook-secret';
@@ -57,6 +58,7 @@ describe('API', () => {
       {
         logger: false,
         db,
+        config: testConfig,
       },
     );
     store = app.get(JobStore);
@@ -152,6 +154,7 @@ describe('parseApiEnv', () => {
     const root = path.resolve('/repo');
     expect(parseApiEnv({ GITHUB_WEBHOOK_SECRET: 's' }, root)).toEqual({
       port: 3000,
+      root,
       webhookSecret: 's',
       dbPath: path.join(root, 'data', 'qa.db'),
       artifactsDir: path.join(root, 'data', 'artifacts'),

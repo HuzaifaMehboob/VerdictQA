@@ -1,9 +1,9 @@
 // The worker: takes queued jobs one at a time and runs them.
 //   npm run worker -w apps/api
 import path from 'node:path';
-import { CredentialStore, JobStore, openDb, RunStore, type Db } from '@qa/db';
+import { CredentialStore, JobStore, openDb, RepoSettingsStore, RunStore, type Db } from '@qa/db';
 import { getTicket, loadDotEnv, ticketsFileSource, vercelBypassHeaders } from '@qa/engine';
-import { loadConfig, secretMasker } from '@qa/shared';
+import { loadConfig, repoSettingsSchema, secretMasker } from '@qa/shared';
 import { parseWorkerEnv } from './env';
 import { createGitHub } from './github/github-app';
 import { repoRoot } from './root';
@@ -25,10 +25,17 @@ try {
   const env = parseWorkerEnv(process.env, root);
   db = openDb(env.dbPath);
   store = new JobStore(db);
+  const settingsStore = new RepoSettingsStore(db);
   const credentials = env.encryptionKey ? new CredentialStore(db, env.encryptionKey) : undefined;
   deps = {
     github: createGitHub(env.github),
     runs: new RunStore(db),
+    repoSettings: (repo) => {
+      const saved = settingsStore.get(repo);
+      const parsed = saved && repoSettingsSchema.safeParse(saved.settings);
+      if (saved && !parsed?.success) log(`ignoring invalid saved settings for ${repo}`);
+      return parsed?.success ? parsed.data : undefined;
+    },
     config,
     root,
     artifactsDir: env.artifactsDir,

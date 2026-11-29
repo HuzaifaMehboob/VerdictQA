@@ -10,8 +10,9 @@ import {
   type RunTicketsOptions,
   type Ticket,
 } from '@qa/engine';
+import { artifactPath } from '../artifact-path';
 import { MAX_ATTEMPTS, type Job, type JobStore, type RunStore } from '@qa/db';
-import type { LoadedConfig } from '@qa/shared';
+import { withRepoSettings, type LoadedConfig, type RepoSettings } from '@qa/shared';
 import type { WorkerEnv } from '../env';
 import type { GitHubPort } from '../github/github-app';
 import { failureComment, NO_TICKET_REASON, runComment, skipComment } from './comment';
@@ -23,6 +24,8 @@ export interface WorkerDeps {
   github: GitHubPort;
   /** Saves every run with its results and artifacts. */
   runs: RunStore;
+  /** The repo's saved dashboard settings, if any; they override qa.config.yaml for its runs. */
+  repoSettings?: (repo: string) => RepoSettings | undefined;
   config: LoadedConfig;
   /** Repo root: where playwright.config.ts and qa.config.yaml are. */
   root: string;
@@ -65,9 +68,15 @@ export async function processJob(
 
   if (!job.ticket) return { commentUrl: await comment(skipComment(NO_TICKET_REASON)) };
 
+  // The repo's dashboard settings (QA-25) over qa.config.yaml.
+  const config: LoadedConfig = {
+    ...deps.config,
+    ...withRepoSettings(deps.config, deps.repoSettings?.(job.repo)),
+  };
+
   const target = await resolveTestUrl(
     job.sha,
-    { vercel: deps.vercel, target: deps.config.target },
+    { vercel: deps.vercel, target: config.target },
     { fetch: deps.fetch, log, ...deps.previewOptions },
   );
   if ('skip' in target) {
@@ -89,12 +98,12 @@ export async function processJob(
   const files = await deps.github.downloadDir(job, TESTS_PATH, testsDir);
   log(`job ${job.id}: ${files.length} files from ${TESTS_PATH} at ${job.sha.slice(0, 7)}`);
 
-  const usage = new UsageMeter(deps.config.usage.maxPerRun);
+  const usage = new UsageMeter(config.usage.maxPerRun);
   const call = deps.claude ?? ((request) => askClaude(request, { log }));
   const options: RunTicketsOptions = {
     getTicket: deps.getTicket,
     ask: usage.wrap(call),
-    models: deps.config.models,
+    models: config.models,
     baseUrl: target.url,
     testsDir,
     root: deps.root,
@@ -151,10 +160,8 @@ export function artifactUrl(
   runId: string,
   screenshot: string,
 ): string | undefined {
-  const inRun = path.relative(path.join(artifactsDir, runId), path.resolve(root, screenshot));
-  if (inRun.startsWith('..') || path.isAbsolute(inRun)) return undefined;
-  const encoded = inRun.split(path.sep).map(encodeURIComponent).join('/');
-  return `${publicUrl}/artifacts/${runId}/${encoded}`;
+  const pathname = artifactPath({ root, artifactsDir }, runId, screenshot);
+  return pathname && `${publicUrl}${pathname}`;
 }
 
 /**

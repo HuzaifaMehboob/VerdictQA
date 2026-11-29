@@ -8,6 +8,8 @@ export const API_ENV = Symbol('API_ENV');
 
 export interface ApiEnv {
   port: number;
+  /** The repo root (where qa.config.yaml is); stored artifact paths are relative to it. */
+  root: string;
   /** The GitHub App's webhook secret, used to check X-Hub-Signature-256. */
   webhookSecret: string;
   /** SQLite file shared by the API (adds jobs) and the worker (runs them). */
@@ -103,6 +105,7 @@ export function parseApiEnv(env: NodeJS.ProcessEnv, root: string): ApiEnv {
   const data = parse(apiSchema, env, 'API');
   return {
     port: data.PORT,
+    root,
     webhookSecret: data.GITHUB_WEBHOOK_SECRET,
     dbPath: dbPathFor(root, data.QA_DB_PATH),
     artifactsDir: artifactsDirFor(root, data.QA_ARTIFACTS_DIR),
