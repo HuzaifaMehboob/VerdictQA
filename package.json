@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "QA agent: reads Jira tickets and tests a web app against their acceptance criteria",
+  "license": "MIT",
   "engines": {
     "node": ">=22.12.0"
   },
