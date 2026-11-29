@@ -7,8 +7,9 @@ import { z } from 'zod';
  * again on new commits while it still has that label (QA-11). The Jira key
  * comes from the branch name, then the PR title (QA-13).
  *
- * A code review (week 13) is queued by the `verdictqa-review` label or by a
- * PR comment saying `@verdictqa review`.
+ * A code review (weeks 13-14) is decided separately, by decideReview: the
+ * `verdictqa-review` label, a PR comment saying `@verdictqa review`, or new
+ * commits on a PR that has the label. One push can queue both.
  */
 
 export const READY_LABEL = 'ready-for-qa';
@@ -35,13 +36,12 @@ export interface QueuedReview {
   repo: string;
   pr: number;
   installationId: number;
-  trigger: 'label' | 'comment';
+  trigger: 'label' | 'comment' | 'push';
 }
 
-export type EventDecision =
-  | { kind: 'queue'; run: QueuedRun }
-  | { kind: 'review'; review: QueuedReview }
-  | { kind: 'ignore'; reason: string };
+export type EventDecision = { kind: 'queue'; run: QueuedRun } | { kind: 'ignore'; reason: string };
+export type ReviewDecision =
+  { kind: 'review'; review: QueuedReview } | { kind: 'ignore'; reason: string };
 
 /** The parts of a pull_request event payload that we read. */
 const pullRequestEvent = z.object({
@@ -66,7 +66,7 @@ const issueCommentEvent = z.object({
   comment: z.object({ body: z.string().nullable(), user: z.object({ type: z.string() }) }),
 });
 
-function decideComment(payload: unknown): EventDecision {
+function decideComment(payload: unknown): ReviewDecision {
   const parsed = issueCommentEvent.safeParse(payload);
   if (!parsed.success) return { kind: 'ignore', reason: 'unexpected issue_comment payload' };
   const { action, installation, repository, issue, comment } = parsed.data;
@@ -89,27 +89,37 @@ function decideComment(payload: unknown): EventDecision {
   };
 }
 
+/** Whether an event asks for a code review. */
+export function decideReview(event: string, payload: unknown): ReviewDecision {
+  if (event === 'issue_comment') return decideComment(payload);
+  if (event !== 'pull_request')
+    return { kind: 'ignore', reason: `${event} is not a review trigger` };
+  const parsed = pullRequestEvent.safeParse(payload);
+  if (!parsed.success) return { kind: 'ignore', reason: 'unexpected pull_request payload' };
+  const { action, label, installation, repository, pull_request: pr } = parsed.data;
+
+  let trigger: QueuedReview['trigger'];
+  if (action === 'labeled' && label?.name === REVIEW_LABEL) trigger = 'label';
+  else if (action === 'synchronize' && pr.labels.some((l) => l.name === REVIEW_LABEL)) {
+    trigger = 'push';
+  } else {
+    return { kind: 'ignore', reason: 'not a review trigger' };
+  }
+  return {
+    kind: 'review',
+    review: { repo: repository.full_name, pr: pr.number, installationId: installation.id, trigger },
+  };
+}
+
+/** Whether an event asks for a QA run (the ready-for-qa flow). */
 export function decideEvent(event: string, payload: unknown): EventDecision {
   if (event === 'ping') return { kind: 'ignore', reason: 'ping' };
-  if (event === 'issue_comment') return decideComment(payload);
   if (event !== 'pull_request')
     return { kind: 'ignore', reason: `${event || 'unknown'} events are not handled` };
 
   const parsed = pullRequestEvent.safeParse(payload);
   if (!parsed.success) return { kind: 'ignore', reason: 'unexpected pull_request payload' };
   const { action, label, installation, repository, pull_request: pr } = parsed.data;
-
-  if (action === 'labeled' && label?.name === REVIEW_LABEL) {
-    return {
-      kind: 'review',
-      review: {
-        repo: repository.full_name,
-        pr: pr.number,
-        installationId: installation.id,
-        trigger: 'label',
-      },
-    };
-  }
 
   let trigger: QueuedRun['trigger'];
   if (action === 'labeled') {

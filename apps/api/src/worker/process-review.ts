@@ -3,6 +3,7 @@ import path from 'node:path';
 import { MAX_ATTEMPTS, type Review, type ReviewStore } from '@qa/db';
 import { askClaude, UsageMeter, type AskClaudeRequest, type ClaudeAnswer } from '@qa/engine';
 import {
+  diffHash,
   gateFiles,
   inlineCommentBody,
   parseDiff,
@@ -32,12 +33,15 @@ export interface ReviewDeps {
 
 /**
  * Reviews one PR: read it and its diff, check out its head commit for the
- * reviewer to read, ask Claude (read-only tools), and post ONE GitHub review:
- * inline comments on diff lines, everything else in the summary.
- * The review uses the `repair` model (Sonnet by default) until week 15 adds a
- * review setting. Returns the review's URL.
+ * reviewer to read, ask Claude (read-only tools), verify the findings, and
+ * post ONE GitHub review: inline comments on diff lines, the rest in the
+ * summary. Files unchanged since the PR's last review and findings it
+ * already posted are left out (week 14). Until week 15 adds review
+ * settings, the `repair` model (Sonnet) reviews and the `parse` model
+ * (Haiku) verifies, within `usage.maxPerRun` calls.
+ * Returns the review's URL, or undefined when a push changed nothing to review.
  */
-export async function processReview(review: Review, deps: ReviewDeps): Promise<string> {
+export async function processReview(review: Review, deps: ReviewDeps): Promise<string | undefined> {
   const log = deps.log ?? (() => {});
   const config = {
     ...deps.config,
@@ -46,13 +50,20 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
   const pull = await deps.github.getPullRequest(review);
   const target = { ...review, sha: pull.headSha };
   const diff = deps.mask(await deps.github.getPullDiff(review));
+  const previous = {
+    fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
+    findings: deps.reviews.postedFindings(review.repo, review.pr),
+  };
 
   const dir = path.join(deps.root, 'runs', 'reviews', String(review.id));
   await rm(dir, { recursive: true, force: true });
   const usage = new UsageMeter(config.usage.maxPerRun);
   try {
-    // Only check the repo out when there is something to review.
-    if (gateFiles(parseDiff(diff)).files.length > 0) {
+    // Only check the repo out when a file has changes not reviewed yet.
+    const toReview = gateFiles(parseDiff(diff)).files.filter(
+      (file) => previous.fileHashes?.[file.path] !== diffHash(file),
+    );
+    if (toReview.length > 0) {
       await (deps.checkout ?? checkoutCommit)({
         repo: review.repo,
         sha: pull.headSha,
@@ -68,11 +79,26 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
       description: pull.description,
       ask: usage.wrap(call),
       model: config.models.repair,
+      verifyModel: config.models.parse,
+      maxCalls: config.usage.maxPerRun,
       repoDir: dir,
+      previous,
       log,
     });
 
-    const body = reviewBody({ ...result, reviewedFiles: result.files.length, sha: pull.headSha });
+    // A push that only re-sent reviewed changes gets no new review (no noise, no calls).
+    if (review.trigger === 'push' && result.files.length === 0) {
+      deps.reviews.skip(review.id, 'no new changes to review');
+      log(`review ${review.id}: nothing new since the last review, nothing posted`);
+      return undefined;
+    }
+
+    const body = reviewBody({
+      ...result,
+      reviewedFiles: result.files.length,
+      unchangedFiles: result.unchanged.length,
+      sha: pull.headSha,
+    });
     const reviewUrl = await deps.github.createReview(target, {
       body,
       comments: result.inline.map((finding) => ({
@@ -87,6 +113,8 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
       summary: result.summary,
       reviewUrl,
       usage: total,
+      confidence: result.confidence,
+      fileHashes: result.fileHashes,
       findings: [
         ...result.inline.map((finding) => ({ ...finding, inline: true })),
         ...result.general.map((finding) => ({ ...finding, inline: false })),
@@ -121,7 +149,7 @@ export async function reviewOnce(store: ReviewStore, deps: ReviewDeps): Promise<
   );
   try {
     const url = await processReview(review, deps);
-    log(`review ${review.id}: done, ${url}`);
+    if (url) log(`review ${review.id}: done, ${url}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const status = store.fail(review.id, message);

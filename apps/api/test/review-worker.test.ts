@@ -30,7 +30,7 @@ const DIFF = [
 ].join('\n');
 
 const answer = (findings: unknown[]): ClaudeAnswer => ({
-  text: JSON.stringify({ summary: 'Adds tax to the total.', findings }),
+  text: JSON.stringify({ summary: 'Adds tax to the total.', confidence: 2, findings }),
   model: 'claude-sonnet-5-5',
   durationMs: 10,
   costUsd: 0.02,
@@ -58,17 +58,25 @@ describe('reviewOnce', () => {
       installationToken: vi.fn(async () => 'ghs_token'),
       createReview: vi.fn(async () => 'https://github.com/acme/shop/pull/8#pullrequestreview-1'),
     };
-    claude = vi.fn(async () =>
-      answer([
-        {
-          path: 'src/cart.js',
-          line: 12,
-          severity: 'P0',
-          title: 'Tax added twice',
-          body: 'checkout.js:40 already adds tax. Ping @owner.',
-        },
-        { path: 'src/checkout.js', line: 40, severity: 'P1', title: 'Caller', body: 'Adds tax.' },
-      ]),
+    claude = vi.fn(async (request: AskClaudeRequest) =>
+      request.label === 'verify'
+        ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+        : answer([
+            {
+              path: 'src/cart.js',
+              line: 12,
+              severity: 'P0',
+              title: 'Tax added twice',
+              body: 'checkout.js:40 already adds tax. Ping @owner.',
+            },
+            {
+              path: 'src/checkout.js',
+              line: 40,
+              severity: 'P1',
+              title: 'Caller',
+              body: 'Adds tax.',
+            },
+          ]),
     );
     checkout = vi.fn(async () => {});
     deps = {
@@ -114,6 +122,12 @@ describe('reviewOnce', () => {
       },
     ]);
     expect(review.body).toContain('**P1 · Caller** (`src/checkout.js:40`)');
+    expect(review.body).toContain('merge confidence **2/5**');
+    // Then the verifier (the parse model) checked both findings.
+    expect(claude.mock.calls[1]![0]).toMatchObject({
+      label: 'verify',
+      model: testConfig.models.parse,
+    });
     expect(review.body).toContain('- `package-lock.json`: lockfile');
 
     expect(store.get(1)).toMatchObject({ status: 'done', headSha: SHA });
@@ -141,7 +155,49 @@ describe('reviewOnce', () => {
     await reviewOnce(store, deps);
     expect(checkout).not.toHaveBeenCalled();
     expect(claude).not.toHaveBeenCalled();
-    expect(github.createReview.mock.calls[0]![1].body).toContain('No problems found in 0 files.');
+    expect(github.createReview.mock.calls[0]![1].body).toContain(
+      'No new problems found in 0 files.',
+    );
+  });
+
+  it('re-reviewing an unchanged PR makes no model call and repeats nothing', async () => {
+    await reviewOnce(store, deps);
+    claude.mockClear();
+    checkout.mockClear();
+    store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+    await reviewOnce(store, deps);
+    expect(claude).not.toHaveBeenCalled();
+    expect(checkout).not.toHaveBeenCalled();
+    const body = github.createReview.mock.calls[1]![1].body as string;
+    expect(body).toContain('No new problems found in 0 files.');
+    expect(body).toContain('1 file unchanged since the last review');
+  });
+
+  it('posts nothing for a push that changed nothing new', async () => {
+    await reviewOnce(store, deps);
+    store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+    await reviewOnce(store, deps);
+    expect(github.createReview).toHaveBeenCalledOnce();
+    expect(store.get(2)).toMatchObject({ status: 'done', error: 'no new changes to review' });
+  });
+
+  it('reviews a changed file again without repeating a posted finding', async () => {
+    await reviewOnce(store, deps);
+    github.getPullDiff.mockResolvedValue(DIFF.replace('sum * 0.2', 'sum * 0.25'));
+    store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+    await reviewOnce(store, deps);
+    const review = github.createReview.mock.calls[1]![1];
+    expect(review.comments).toEqual([]);
+    expect(review.body).toContain('2 already reported');
+  });
+
+  it('keeps to usage.maxPerRun model calls', async () => {
+    deps.config = { ...deps.config, usage: { maxPerRun: 1 } };
+    await reviewOnce(store, deps);
+    // The one call goes to the review itself; there is none left for the verifier.
+    expect(claude).toHaveBeenCalledOnce();
+    expect(claude.mock.calls[0]![0].label).toBe('review');
+    expect(github.createReview.mock.calls[0]![1].comments).toHaveLength(1);
   });
 
   it('retries a crash, then says on the PR that it could not review', async () => {

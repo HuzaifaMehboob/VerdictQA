@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideEvent, READY_LABEL, REVIEW_LABEL } from '../src/github/events';
+import { decideEvent, decideReview, READY_LABEL, REVIEW_LABEL } from '../src/github/events';
 
 /** A pull_request payload with only the fields the decision reads. */
 const pullRequest = ({
@@ -79,13 +79,21 @@ describe('decideEvent', () => {
     expect(decision.kind === 'queue' && decision.run.ticket).toBeFalsy();
   });
 
-  it('queues a code review when the PR is labelled verdictqa-review', () => {
+  it('queues a code review for the verdictqa-review label, and for pushes while it is on', () => {
+    const repo = { repo: 'HuzaifaMehboob/VerdictQA', pr: 7, installationId: 4242 };
+    expect(
+      decideReview('pull_request', pullRequest({ label: REVIEW_LABEL, labels: [REVIEW_LABEL] })),
+    ).toEqual({ kind: 'review', review: { ...repo, trigger: 'label' } });
+    expect(
+      decideReview('pull_request', pullRequest({ action: 'synchronize', labels: [REVIEW_LABEL] })),
+    ).toEqual({ kind: 'review', review: { ...repo, trigger: 'push' } });
+    expect(
+      decideReview('pull_request', pullRequest({ action: 'synchronize', labels: [READY_LABEL] })),
+    ).toMatchObject({ kind: 'ignore' });
+    // The QA flow does not react to the review label.
     expect(
       decideEvent('pull_request', pullRequest({ label: REVIEW_LABEL, labels: [REVIEW_LABEL] })),
-    ).toEqual({
-      kind: 'review',
-      review: { repo: 'HuzaifaMehboob/VerdictQA', pr: 7, installationId: 4242, trigger: 'label' },
-    });
+    ).toMatchObject({ kind: 'ignore' });
   });
 
   it('queues a code review for an "@verdictqa review" comment on a PR', () => {
@@ -101,28 +109,28 @@ describe('decideEvent', () => {
       issue: { number: 7, ...(pullRequest && { pull_request: { url: 'x' } }) },
       comment: { body, user: { type } },
     });
-    expect(decideEvent('issue_comment', comment())).toEqual({
+    expect(decideReview('issue_comment', comment())).toEqual({
       kind: 'review',
       review: { repo: 'HuzaifaMehboob/VerdictQA', pr: 7, installationId: 4242, trigger: 'comment' },
     });
-    expect(decideEvent('issue_comment', comment({ body: '@VerdictQA Review' })).kind).toBe(
+    expect(decideReview('issue_comment', comment({ body: '@VerdictQA Review' })).kind).toBe(
       'review',
     );
     expect(
-      decideEvent('issue_comment', comment({ body: 'reviewed by @verdictqa-bot' })),
+      decideReview('issue_comment', comment({ body: 'reviewed by @verdictqa-bot' })),
     ).toMatchObject({
       kind: 'ignore',
     });
-    expect(decideEvent('issue_comment', comment({ body: 'please review' })).kind).toBe('ignore');
-    expect(decideEvent('issue_comment', comment({ type: 'Bot' }))).toMatchObject({
+    expect(decideReview('issue_comment', comment({ body: 'please review' })).kind).toBe('ignore');
+    expect(decideReview('issue_comment', comment({ type: 'Bot' }))).toMatchObject({
       kind: 'ignore',
       reason: 'comment by a bot',
     });
-    expect(decideEvent('issue_comment', comment({ pullRequest: false }))).toMatchObject({
+    expect(decideReview('issue_comment', comment({ pullRequest: false }))).toMatchObject({
       kind: 'ignore',
       reason: 'comment on an issue, not a PR',
     });
-    expect(decideEvent('issue_comment', comment({ action: 'edited' })).kind).toBe('ignore');
+    expect(decideReview('issue_comment', comment({ action: 'edited' })).kind).toBe('ignore');
   });
 
   it('ignores other actions, other events and odd payloads', () => {

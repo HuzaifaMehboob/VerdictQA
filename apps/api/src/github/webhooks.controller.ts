@@ -14,7 +14,7 @@ import { Webhooks } from '@octokit/webhooks';
 import { ReviewStore } from '@qa/db';
 import type { FastifyRequest } from 'fastify';
 import { API_ENV, type ApiEnv } from '../env';
-import { decideEvent, type EventDecision } from './events';
+import { decideEvent, decideReview } from './events';
 import { RunQueue } from './run-queue.service';
 
 /**
@@ -42,7 +42,7 @@ export class GithubWebhooksController {
     @Req() request: RawBodyRequest<FastifyRequest>,
     @Headers('x-github-event') event: string | undefined,
     @Headers('x-hub-signature-256') signature: string | undefined,
-  ): Promise<{ result: EventDecision['kind'] | 'pong'; detail?: string }> {
+  ): Promise<{ result: 'queue' | 'review' | 'ignore' | 'pong'; detail?: string }> {
     const body = request.rawBody?.toString('utf8') ?? '';
     if (!signature || !(await this.isSigned(body, signature))) {
       this.logger.warn(
@@ -60,28 +60,26 @@ export class GithubWebhooksController {
       );
     }
 
-    const decision = decideEvent(event ?? '', payload);
-    switch (decision.kind) {
-      case 'queue': {
-        const job = this.queue.enqueue(decision.run);
-        const ticket = decision.run.ticket ?? 'no ticket';
-        return {
-          result: 'queue',
-          detail: `job ${job.id}: ${ticket} for ${decision.run.repo}#${decision.run.pr}`,
-        };
-      }
-      case 'review': {
-        const { repo, pr, trigger } = decision.review;
-        const review = this.reviews.add(decision.review);
-        this.logger.log(`review queued for ${repo}#${pr} · ${trigger} · review ${review.id}`);
-        return { result: 'review', detail: `review ${review.id} for ${repo}#${pr}` };
-      }
-      case 'ignore':
-        this.logger.debug(`Ignored: ${decision.reason}`);
-        return decision.reason === 'ping'
-          ? { result: 'pong' }
-          : { result: 'ignore', detail: decision.reason };
+    // One event can queue both: a push to a PR labelled ready-for-qa and verdictqa-review.
+    const qa = decideEvent(event ?? '', payload);
+    const review = decideReview(event ?? '', payload);
+    const details: string[] = [];
+    if (qa.kind === 'queue') {
+      const job = this.queue.enqueue(qa.run);
+      details.push(
+        `job ${job.id}: ${qa.run.ticket ?? 'no ticket'} for ${qa.run.repo}#${qa.run.pr}`,
+      );
     }
+    if (review.kind === 'review') {
+      const { repo, pr, trigger } = review.review;
+      const queued = this.reviews.add(review.review);
+      this.logger.log(`review queued for ${repo}#${pr} · ${trigger} · review ${queued.id}`);
+      details.push(`review ${queued.id} for ${repo}#${pr}`);
+    }
+    if (qa.kind === 'queue') return { result: 'queue', detail: details.join('; ') };
+    if (details.length > 0) return { result: 'review', detail: details.join('; ') };
+    this.logger.debug(`Ignored: ${qa.reason}`);
+    return qa.reason === 'ping' ? { result: 'pong' } : { result: 'ignore', detail: qa.reason };
   }
 
   private async isSigned(body: string, signature: string): Promise<boolean> {
