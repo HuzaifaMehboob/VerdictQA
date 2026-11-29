@@ -3,7 +3,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { JobStore, MAX_ATTEMPTS, openDb, RunStore, findRepo, type Db } from '../src/index';
+import { randomBytes } from 'node:crypto';
+import {
+  CredentialStore,
+  findRepo,
+  JobStore,
+  MAX_ATTEMPTS,
+  openDb,
+  RunStore,
+  type Db,
+} from '../src/index';
 
 const repo = 'HuzaifaMehboob/VerdictQA';
 const job = (pr: number, ticket?: string) => ({
@@ -28,7 +37,7 @@ describe('openDb', () => {
       )
       .all()
       .map((row) => (row as { name: string }).name);
-    expect(tables).toEqual(['artifacts', 'jobs', 'repos', 'results', 'runs']);
+    expect(tables).toEqual(['artifacts', 'credentials', 'jobs', 'repos', 'results', 'runs']);
   });
 
   it('creates the database file and migrates it once (reopening is fine)', () => {
@@ -202,5 +211,40 @@ describe('moving the week 6 jobs table', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('CredentialStore', () => {
+  const key = randomBytes(32);
+
+  it('stores values encrypted and decrypts them only on get', () => {
+    const store = new CredentialStore(db, key);
+    store.set('JIRA_API_TOKEN', 'jira-token-value-123');
+
+    const raw = db.$client.prepare('SELECT encrypted_value FROM credentials').get() as {
+      encrypted_value: string;
+    };
+    expect(raw.encrypted_value).toMatch(/^v1:/);
+    expect(raw.encrypted_value).not.toContain('jira-token-value-123');
+    expect(store.get('JIRA_API_TOKEN')).toBe('jira-token-value-123');
+    expect(store.get('MISSING')).toBeUndefined();
+  });
+
+  it('updates in place and lists names without values', () => {
+    const store = new CredentialStore(db, key);
+    store.set('JIRA_API_TOKEN', 'old');
+    store.set('JIRA_API_TOKEN', 'new');
+    expect(store.get('JIRA_API_TOKEN')).toBe('new');
+    expect(store.list()).toEqual([{ name: 'JIRA_API_TOKEN', updatedAt: expect.any(String) }]);
+    expect(JSON.stringify(store.list())).not.toContain('new');
+    store.delete('JIRA_API_TOKEN');
+    expect(store.get('JIRA_API_TOKEN')).toBeUndefined();
+  });
+
+  it('cannot read values with another key', () => {
+    new CredentialStore(db, key).set('JIRA_API_TOKEN', 'secret');
+    expect(() => new CredentialStore(db, randomBytes(32)).get('JIRA_API_TOKEN')).toThrow(
+      /ENCRYPTION_KEY is not the key/,
+    );
   });
 });

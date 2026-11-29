@@ -15,6 +15,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@qa/shared": "*",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4"
   },
