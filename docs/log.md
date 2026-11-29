@@ -2,6 +2,30 @@
 
 What changed each week, and what was verified.
 
+## Week 8 · Make it safe (QA-18, QA-19, QA-20)
+
+**Done when:** "a run on a production URL is refused unless smoke mode is on,
+and screenshot links in PR comments open." Both met.
+
+- **Artifacts (QA-18):** the worker writes runs to `data/artifacts/<runId>/`. `GET /artifacts/:runId/*` serves images only, from that run's folder (`../`, other runs, traces and JSON get a 404). PR comments link failure screenshots there.
+- **Production guard and smoke mode (QA-19):** `target.productionUrls` is checked before every other allowance. `qa run --smoke` opens `smoke.pages` only (goto, wait, screenshot: no clicking, typing or submitting) and fails on HTTP ≥ 400, console errors or page errors.
+- **Encryption (QA-20):** `ENCRYPTION_KEY` with AES-256-GCM (`v1:iv:tag:data`, tampering or a wrong key is detected). The `credentials` table and `CredentialStore` hold the Jira token encrypted, and the worker decrypts it only when posting to Jira.
+- **Safe logs (QA-20):** a shared masker (secret env values, token patterns, private keys, Basic and Bearer headers, emails) wraps the CLI output, a Nest `MaskingLogger` and the worker log. Prompts are never logged, only step, model, time and cost.
+
+### Verified
+
+| Check                                                                  | Result                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `qa run PD-1 --url https://verdictqa.vercel.app` (in `productionUrls`) | Refused: "it is a production URL (target.productionUrls) … Use smoke mode", exit 1                                                                                                                                                                 |
+| `qa run --smoke --url https://verdictqa.vercel.app`                    | `✓ /  HTTP 200`, 1 passed, exit 0                                                                                                                                                                                                                  |
+| Smoke with a missing page added                                        | `✗ /this-page-does-not-exist  HTTP 404` plus the console error, exit 1                                                                                                                                                                             |
+| PR #8 through the worker (Jira token from **encrypted storage**)       | The PR comment links `[test-failed-1.png](http://localhost:3000/artifacts/…)`. **Opening it: HTTP 200, image/png**, showing the item still listed. The trace next to it: 404.                                                                      |
+| Leak scan (each secret value from `.env`)                              | Tracked files, **all git history** and process logs: clean. `runs/` and `data/`: the bypass secret was in 20 `playwright.json` reports. Fixed (the runner masks reports) and the old ones cleaned. Clean after a new run on the protected preview. |
+
+**Known and documented:** `trace.zip` files record the bypass header (found in
+`trace.network`), and Playwright cannot redact it. They are local, never served
+and never committed.
+
 ## Week 7 · Save results and report to Jira (QA-16, QA-17)
 
 **Done when:** "the same run shows in the database and as a comment on the Jira
