@@ -189,11 +189,13 @@ export async function reviewDiff({
     rejected: verified.rejected.length,
     repeated: repeated.length,
     suppressed: verified.confirmed.length - allowed.length,
-    ...(criteria?.items.length && {
-      criteria: criteria.items.map(
-        (item) => coverage.get(item.id) ?? { id: item.id, touched: false, note: 'not reviewed' },
-      ),
-    }),
+    // Only when this review read the diff: with nothing new reviewed, there is nothing to say.
+    ...(criteria?.items.length &&
+      chunks.length > 0 && {
+        criteria: criteria.items.map(
+          (item) => coverage.get(item.id) ?? { id: item.id, touched: false, note: 'not reviewed' },
+        ),
+      }),
     fileHashes: Object.fromEntries(covered.map((file) => [file.path, hashes.get(file.path)!])),
   };
 }

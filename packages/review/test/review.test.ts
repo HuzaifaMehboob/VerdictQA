@@ -623,6 +623,21 @@ describe('team feedback and criteria (week 16)', () => {
     ]);
   });
 
+  it('says nothing about criteria when no file needed a new review', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => reply([]));
+    const first = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      previous: { fileHashes: first.fileHashes },
+      criteria: { ticket: 'PD-2', items: [{ id: 'AC1', text: 'x' }] },
+    });
+    expect(again.criteria).toBeUndefined();
+  });
+
   it('asks nothing about criteria when the PR has no ticket', async () => {
     const ask = vi.fn(async (_request: AskClaudeRequest) => reply([]));
     const result = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
