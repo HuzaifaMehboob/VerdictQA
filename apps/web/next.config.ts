@@ -8,6 +8,8 @@ import type { NextConfig } from 'next';
 const apiUrl = process.env.API_URL ?? 'http://localhost:3000';
 
 const config: NextConfig = {
+  // @qa/shared ships TypeScript source (the settings form uses its Zod schema).
+  transpilePackages: ['@qa/shared'],
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${apiUrl}/:path*` }];
   },

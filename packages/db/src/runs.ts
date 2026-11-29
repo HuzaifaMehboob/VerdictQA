@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { upsertRepo } from './repos';
 import { artifacts, repos, results, runs } from './schema';
@@ -34,7 +34,36 @@ export interface ResultInput {
 export interface FinishRunInput {
   engineRunId: string;
   usage?: { calls: number; tokens: number; costUsd: number };
+  /** Usage per step (parse, plan, repair, summarize). */
+  usageByStep?: Record<string, { calls: number; tokens: number; costUsd: number }>;
+  /** The spec file the run used, for showing each criterion's test code. */
+  specSource?: string;
   results: ResultInput[];
+}
+
+export type RunOutcome = 'passed' | 'real_bug' | 'attention';
+
+export interface RunFilter {
+  /** Only runs of these repos (the ones the viewer can reach). */
+  repos: string[];
+  repo?: string;
+  ticket?: string;
+  /** An outcome, or a status for runs that did not finish normally. */
+  result?: RunOutcome | 'running' | 'crashed';
+  page?: number;
+  pageSize?: number;
+}
+
+export type RunListItem = typeof runs.$inferSelect & { repo: string };
+
+/** Counts and outcome over a run's results, stored on the run for the runs list. */
+export function summarizeResults(input: Pick<ResultInput, 'status' | 'verdict'>[]) {
+  const total = input.length;
+  const passed = input.filter((r) => r.status === 'pass').length;
+  const realBugs = input.filter((r) => r.status === 'fail' && r.verdict === 'real_bug').length;
+  const attention = input.filter((r) => r.status === 'fail' && r.verdict !== 'real_bug').length;
+  const outcome: RunOutcome = realBugs > 0 ? 'real_bug' : attention > 0 ? 'attention' : 'passed';
+  return { total, passed, realBugs, attention, outcome };
 }
 
 export type RunRecord = typeof runs.$inferSelect & {
@@ -76,6 +105,9 @@ export class RunStore {
           usageCalls: input.usage?.calls ?? null,
           usageTokens: input.usage?.tokens ?? null,
           usageCostUsd: input.usage?.costUsd ?? null,
+          usageByStep: input.usageByStep ?? null,
+          specSource: input.specSource ?? null,
+          ...summarizeResults(input.results),
           finishedAt: now(),
         })
         .where(eq(runs.id, id))
@@ -102,6 +134,40 @@ export class RunStore {
         }
       }
     });
+  }
+
+  /** A page of runs, newest first, limited to `filter.repos`. */
+  list(filter: RunFilter): { runs: RunListItem[]; total: number; page: number; pageSize: number } {
+    const page = Math.max(1, filter.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 20));
+    if (filter.repos.length === 0) return { runs: [], total: 0, page, pageSize };
+
+    const conditions = [inArray(repos.name, filter.repos)];
+    if (filter.repo) conditions.push(eq(repos.name, filter.repo));
+    if (filter.ticket) conditions.push(eq(runs.ticket, filter.ticket.trim().toUpperCase()));
+    if (filter.result === 'running' || filter.result === 'crashed') {
+      conditions.push(eq(runs.status, filter.result));
+    } else if (filter.result) {
+      conditions.push(eq(runs.outcome, filter.result));
+    }
+    const where = and(...conditions);
+
+    const rows = this.db
+      .select({ run: runs, repo: repos.name })
+      .from(runs)
+      .innerJoin(repos, eq(runs.repoId, repos.id))
+      .where(where)
+      .orderBy(desc(runs.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize)
+      .all();
+    const [{ count }] = this.db
+      .select({ count: sql<number>`count(*)` })
+      .from(runs)
+      .innerJoin(repos, eq(runs.repoId, repos.id))
+      .where(where)
+      .all() as [{ count: number }];
+    return { runs: rows.map((r) => ({ ...r.run, repo: r.repo })), total: count, page, pageSize };
   }
 
   crash(id: number, error: string): void {

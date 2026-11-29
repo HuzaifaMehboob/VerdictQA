@@ -1,3 +1,5 @@
+import type { RepoSettings } from '@qa/shared/settings';
+
 /**
  * A small client for the NestJS API. The dashboard proxies /api/* to it (see
  * next.config.ts), so requests carry the session cookie on the same origin.
@@ -11,7 +13,8 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...init.headers },
+    // Fastify rejects a JSON content type with an empty body (POST /runs/:id/rerun).
+    headers: { ...(init.body && { 'Content-Type': 'application/json' }), ...init.headers },
   });
   if (response.status === 401) throw new UnauthorizedError('Log in with GitHub first');
   if (!response.ok) {
@@ -37,6 +40,102 @@ export interface Repo {
 export interface ReposResponse {
   installUrl?: string;
   repos: Repo[];
+}
+
+export type Outcome = 'passed' | 'real_bug' | 'attention';
+
+export interface RunSummary {
+  id: number;
+  repo: string;
+  pr: number;
+  ticket: string;
+  sha: string;
+  url: string;
+  status: 'running' | 'finished' | 'crashed';
+  outcome: Outcome | null;
+  passed: number | null;
+  total: number | null;
+  usage: { calls: number; tokens: number | null; costUsd: number | null } | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface RunsPage {
+  runs: RunSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface RunResult {
+  criterionId: string | null;
+  text: string;
+  status: 'pass' | 'fail' | 'skip';
+  verdict: 'real_bug' | 'broken_test' | 'unknown' | null;
+  reason: string | null;
+  repaired: boolean | null;
+  durationMs: number;
+  screenshots: { path: string; url: string | null }[];
+  code: string | null;
+}
+
+export interface RunDetail extends RunSummary {
+  error: string | null;
+  engineRunId: string | null;
+  prUrl: string;
+  ticketUrl: string;
+  usageByStep: Record<string, { calls: number; tokens: number; costUsd: number }> | null;
+  results: RunResult[];
+}
+
+export interface RunFilters {
+  repo?: string;
+  ticket?: string;
+  result?: string;
+  page?: number;
+}
+
+export interface SettingsResponse {
+  settings: RepoSettings;
+  source: 'repo' | 'config';
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+/** A 400 from saving settings, with a message per field. */
+export class ValidationError extends Error {
+  constructor(readonly errors: Record<string, string>) {
+    super('Some settings are not valid');
+  }
+}
+
+export const getRuns = (filters: RunFilters) => {
+  const query = new URLSearchParams(
+    Object.entries(filters)
+      .filter(([, value]) => value !== undefined && value !== '')
+      .map(([key, value]) => [key, String(value)]),
+  );
+  return api<RunsPage>(`/runs?${query}`);
+};
+export const getRun = (id: number) => api<RunDetail>(`/runs/${id}`);
+export const rerun = (id: number) =>
+  api<{ jobId: number }>(`/runs/${id}/rerun`, { method: 'POST' });
+
+export const getSettings = (repo: string) => api<SettingsResponse>(`/repos/${repo}/settings`);
+export const resetSettings = (repo: string) =>
+  api<void>(`/repos/${repo}/settings`, { method: 'DELETE' });
+export async function saveSettings(repo: string, settings: RepoSettings) {
+  const response = await fetch(`/api/repos/${repo}/settings`, {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  if (response.status === 401) throw new UnauthorizedError('Log in with GitHub first');
+  const body = await response.json();
+  if (response.status === 400 && body.errors) throw new ValidationError(body.errors);
+  if (!response.ok) throw new Error(body.message ?? `Request failed (${response.status})`);
+  return body as SettingsResponse;
 }
 
 export const getMe = () => api<Me>('/auth/me');

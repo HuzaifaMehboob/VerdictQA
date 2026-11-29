@@ -234,6 +234,22 @@ describe('workOnce', () => {
     expect(runTickets).not.toHaveBeenCalled();
   });
 
+  it("uses the repo's dashboard settings over qa.config.yaml", async () => {
+    addJob('PD-2');
+    const settings = {
+      models: { ...config.models, plan: 'claude-sonnet-5-5' },
+      usage: { maxPerRun: 7 },
+      target: { stagingUrl: 'https://staging.example.com', productionUrls: [] },
+      smoke: { pages: ['/'] },
+    };
+    await workOnce(store, { ...deps, repoSettings: () => settings });
+
+    const [, options] = runTickets.mock.calls[0]!;
+    expect(options.models.plan).toBe('claude-sonnet-5-5');
+    expect(options.baseUrl).toBe('https://staging.example.com');
+    expect(options.usage!.report().maxCalls).toBe(7);
+  });
+
   it('posts the summary on the Jira ticket after the PR comment', async () => {
     addJob('PD-2');
     const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>

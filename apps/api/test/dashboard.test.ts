@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
 import { GitHubUnauthorizedError, type GitHubUserApi } from '../src/github/user-api';
+import { testConfig } from './test-config';
 
 const key = randomBytes(32);
 const env = parseApiEnv(
@@ -39,7 +40,7 @@ describe('dashboard API', () => {
 
   const start = async (gh = fakeGitHub()) => {
     github = gh;
-    app = await createApp(env, { logger: false, db, githubUser: github });
+    app = await createApp(env, { logger: false, db, githubUser: github, config: testConfig });
   };
 
   beforeEach(() => {
@@ -208,6 +209,7 @@ describe('without dashboard settings', () => {
     const db = openDb(':memory:');
     const app = await createApp(parseApiEnv({ GITHUB_WEBHOOK_SECRET: 'w' }, '/repo'), {
       logger: false,
+      config: testConfig,
       db,
     });
     expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);

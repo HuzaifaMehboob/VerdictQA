@@ -32,7 +32,7 @@ describe('findPreviewUrl', () => {
     );
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe(
-      'https://api.vercel.com/v6/deployments?projectId=verdictqa&limit=20&slug=my-team',
+      `https://api.vercel.com/v6/deployments?projectId=verdictqa&sha=${sha}&slug=my-team`,
     );
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok');
   });

@@ -2,6 +2,30 @@
 
 What changed each week, and what was verified.
 
+## Week 10 · Finish the dashboard (QA-23, QA-24, QA-25)
+
+**Done when:** "someone else could manage repos, read results and change
+settings without the terminal." Met: the Session 5 demo was done entirely in
+the dashboard. Repo switched on, run opened, Repair model changed to
+`claude-opus-5-5`, Re-run clicked. The worker logged
+`claude repair PD-2 AC4 claude-opus-5-5`, and the result was saved as run 4
+(3/4, real bug) with comments on PR #8 and PD-2.
+
+- **Runs list (QA-23):** `GET /runs` is paginated (20 per page) and filtered by repo, ticket and result (passed, real bug, needs attention, running, crashed). Runs now store their pass count and outcome, and migration `0003` fills them in for older runs. The page keeps its filters in the URL, and running runs refresh every 5 s.
+- **Run detail (QA-24):** `GET /runs/:id` returns the results with screenshot links, the generated test (cut from the spec saved with the run), usage per step, and links to the PR and Jira. The page shows ✓/✗/⚠ per criterion with the triage reason, the screenshots, and the test highlighted with `prism-react-renderer`. `POST /runs/:id/rerun` queues the same PR, commit and ticket, and is refused while the repo is off.
+- **Settings (QA-25):** `repo_settings` holds one JSON row per repo, checked by `repoSettingsSchema` in `@qa/shared/settings`. That file is browser-safe, so the API and the form use the same schema. `GET`/`PUT`/`DELETE /repos/:owner/:name/settings` read, save and reset the settings. The worker uses a repo's saved settings and falls back to `qa.config.yaml`. `target.allowProduction` stays file-only.
+- **Access:** `RepoAccess` (shared by the repos, runs and settings endpoints) limits everything to repos reachable through the App, caching the list for 60 s per session.
+
+### Fixed along the way
+
+- **Re-run of an older PR never found its preview:** the worker scanned only Vercel's latest 20 deployments. It now asks Vercel for the commit (`sha=`).
+- **`.gitignore` matched the dashboard's runs pages:** `runs/` also matched `apps/web/src/app/(dashboard)/runs/`, so Tailwind and Prettier skipped those pages and git ignored the new detail page. It is now `/runs/`.
+- **Empty POSTs were rejected:** the dashboard sent a JSON content type with no body (Re-run, and Log out since week 9). It now sends one only with a body.
+
+### Not done
+
+- A worker restarted mid-job leaves that job `running`. It was re-queued by hand this time.
+
 ## Week 9 · Start the dashboard (QA-21, QA-22)
 
 **Done when:** "you log in with GitHub and switch on the demo repo from the

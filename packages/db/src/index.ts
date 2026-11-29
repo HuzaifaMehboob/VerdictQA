@@ -4,8 +4,18 @@ export { CredentialStore } from './credentials';
 export { JobStore, MAX_ATTEMPTS } from './jobs';
 export type { Job, JobStatus, NewJob } from './jobs';
 export { findRepo, findRepos, setRepoEnabled, upsertRepo } from './repos';
-export { RunStore } from './runs';
+export { RepoSettingsStore } from './repo-settings';
+export type { StoredRepoSettings } from './repo-settings';
+export { RunStore, summarizeResults } from './runs';
 export { SESSION_MAX_AGE_SECONDS, SessionStore } from './sessions';
 export type { Session, SessionUser } from './sessions';
-export type { FinishRunInput, ResultInput, RunRecord, StartRunInput } from './runs';
+export type {
+  FinishRunInput,
+  ResultInput,
+  RunFilter,
+  RunListItem,
+  RunOutcome,
+  RunRecord,
+  StartRunInput,
+} from './runs';
 export * as schema from './schema';

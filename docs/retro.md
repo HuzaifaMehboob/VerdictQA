@@ -158,3 +158,41 @@ after triage, or turn them off for protected previews.
 - [ ] Decide on traces (see Change)
 - [ ] Remove `JIRA_API_TOKEN` from `.env`; it is stored encrypted now
 - [ ] Plan sprint 5
+
+---
+
+# Sprint 5 retro (weeks 9–10: dashboard)
+
+## What shipped
+
+| Story | What                                                                 | Status |
+| ----- | -------------------------------------------------------------------- | ------ |
+| QA-21 | GitHub login, sessions, protected API                                | Done   |
+| QA-22 | Repos page with a switch per repo; repos start switched off          | Done   |
+| QA-23 | Runs list with filters and pages                                     | Done   |
+| QA-24 | Run detail: criteria, reasons, screenshots, test code, usage, Re-run | Done   |
+| QA-25 | Settings per repo, one Zod schema for form, API and worker           | Done   |
+
+## Keep
+
+**Doing the demo for real.** Clicking through it found three bugs the tests did
+not: Re-run sent an empty JSON body, the worker could not find the preview of
+an older commit, and a `.gitignore` line hid the runs pages from Tailwind.
+
+## Change
+
+**Unit tests mocked the edges that broke.** The Vercel test checked only the
+latest 20 deployments, and the API tests never went through the browser
+client. Next sprint, try one dashboard → API → worker check per story.
+
+## Velocity
+
+5 of 5 stories finished. **Points finished: \_\_ / \_\_** (fill in from the GitHub Project board).
+
+## Open items for sprint 6
+
+- [ ] Re-queue jobs left `running` when the worker restarts
+- [ ] Try the dashboard with a second GitHub account
+- [ ] Decide on traces (from sprint 4)
+- [ ] Remove `JIRA_API_TOKEN` from `.env`; it is stored encrypted
+- [ ] Plan sprint 6

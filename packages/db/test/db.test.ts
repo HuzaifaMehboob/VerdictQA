@@ -10,6 +10,7 @@ import {
   JobStore,
   MAX_ATTEMPTS,
   openDb,
+  RepoSettingsStore,
   RunStore,
   SessionStore,
   setRepoEnabled,
@@ -44,6 +45,7 @@ describe('openDb', () => {
       'artifacts',
       'credentials',
       'jobs',
+      'repo_settings',
       'repos',
       'results',
       'runs',
@@ -310,5 +312,107 @@ describe('findRepos', () => {
     expect([...found.keys()]).toEqual(['o/a']);
     expect(found.get('o/a')!.enabled).toBe(true);
     expect(findRepos(db, []).size).toBe(0);
+  });
+});
+
+describe('RunStore summary and list', () => {
+  const finishRun = (
+    runs: RunStore,
+    ticket: string,
+    repo: string,
+    results: { status: 'pass' | 'fail'; verdict?: 'real_bug' | 'broken_test' }[],
+  ) => {
+    const id = runs.start({ repo, installationId: 7, pr: 1, ticket, sha: 's', url: 'u' });
+    runs.finish(id, {
+      engineRunId: `run-${id}`,
+      usageByStep: { repair: { calls: 1, tokens: 100, costUsd: 0.01 } },
+      specSource: "test('[PD-1#AC1] x', async () => {});",
+      results: results.map((r, i) => ({
+        ...r,
+        criterionId: `AC${i + 1}`,
+        text: 't',
+        durationMs: 1,
+        artifacts: [],
+      })),
+    });
+    return id;
+  };
+
+  it('stores counts, outcome, usage per step and the spec on finish', () => {
+    const runs = new RunStore(db);
+    const id = finishRun(runs, 'PD-2', 'o/a', [
+      { status: 'pass' },
+      { status: 'pass' },
+      { status: 'fail', verdict: 'real_bug' },
+      { status: 'fail', verdict: 'broken_test' },
+    ]);
+    expect(runs.get(id)).toMatchObject({
+      total: 4,
+      passed: 2,
+      realBugs: 1,
+      attention: 1,
+      outcome: 'real_bug',
+      usageByStep: { repair: { calls: 1, tokens: 100, costUsd: 0.01 } },
+      specSource: "test('[PD-1#AC1] x', async () => {});",
+    });
+  });
+
+  it('lists newest first, only for the given repos, with filters and pages', () => {
+    const runs = new RunStore(db);
+    finishRun(runs, 'PD-1', 'o/a', [{ status: 'pass' }]);
+    finishRun(runs, 'PD-2', 'o/a', [{ status: 'fail', verdict: 'real_bug' }]);
+    finishRun(runs, 'PD-2', 'o/b', [{ status: 'pass' }]);
+    finishRun(runs, 'PD-9', 'o/secret', [{ status: 'pass' }]);
+    const crashed = runs.start({
+      repo: 'o/a',
+      installationId: 7,
+      pr: 2,
+      ticket: 'PD-3',
+      sha: 's',
+      url: 'u',
+    });
+    runs.crash(crashed, 'boom');
+
+    const all = runs.list({ repos: ['o/a', 'o/b'] });
+    expect(all.total).toBe(4);
+    expect(all.runs.map((r) => [r.repo, r.ticket])).toEqual([
+      ['o/a', 'PD-3'],
+      ['o/b', 'PD-2'],
+      ['o/a', 'PD-2'],
+      ['o/a', 'PD-1'],
+    ]);
+    expect(runs.list({ repos: ['o/a', 'o/b'], repo: 'o/a' }).total).toBe(3);
+    expect(runs.list({ repos: ['o/a', 'o/b'], ticket: 'pd-2' }).total).toBe(2);
+    expect(
+      runs.list({ repos: ['o/a', 'o/b'], result: 'real_bug' }).runs.map((r) => r.ticket),
+    ).toEqual(['PD-2']);
+    expect(
+      runs.list({ repos: ['o/a', 'o/b'], result: 'crashed' }).runs.map((r) => r.ticket),
+    ).toEqual(['PD-3']);
+    // A repo outside the viewer's list is never returned, even when asked for.
+    expect(runs.list({ repos: ['o/a'], repo: 'o/secret' }).total).toBe(0);
+    expect(runs.list({ repos: [] }).total).toBe(0);
+
+    const page2 = runs.list({ repos: ['o/a', 'o/b'], page: 2, pageSize: 3 });
+    expect(page2).toMatchObject({ total: 4, page: 2, pageSize: 3 });
+    expect(page2.runs.map((r) => r.ticket)).toEqual(['PD-1']);
+  });
+});
+
+describe('RepoSettingsStore', () => {
+  it('saves, reads, updates and deletes settings per repo', () => {
+    const store = new RepoSettingsStore(db);
+    expect(store.get('o/a')).toBeUndefined();
+    store.set('o/a', 7, { usage: { maxPerRun: 5 } }, 'octo');
+    expect(store.get('o/a')).toMatchObject({
+      settings: { usage: { maxPerRun: 5 } },
+      updatedBy: 'octo',
+    });
+    store.set('o/a', 7, { usage: { maxPerRun: 9 } }, 'octo');
+    expect(store.get('o/a')!.settings).toEqual({ usage: { maxPerRun: 9 } });
+    // Saving settings never switches the repo on.
+    expect(findRepo(db, 'o/a')!.enabled).toBe(false);
+    store.delete('o/a');
+    expect(store.get('o/a')).toBeUndefined();
   });
 });
