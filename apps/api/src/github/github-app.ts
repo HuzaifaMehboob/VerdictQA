@@ -191,15 +191,20 @@ export function createGitHub({
     async listReviewComments({ repo, pr, installationId }, reviewId) {
       const octokit = await client(installationId);
       const [owner, name] = repo.split('/') as [string, string];
-      const { data } = await octokit.request(
-        'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments',
-        { owner, repo: name, pull_number: pr, review_id: reviewId, per_page: 100 },
-      );
-      return data.map((comment) => ({
-        id: Number(comment.id),
-        path: comment.path,
-        line: (comment as { line?: number | null }).line ?? null,
-      }));
+      // The PR-wide list carries each comment's line; the per-review list only has
+      // the old diff position.
+      const comments: { id: number; path: string; line: number | null }[] = [];
+      for (let page = 1; ; page++) {
+        const { data } = await octokit.request(
+          'GET /repos/{owner}/{repo}/pulls/{pull_number}/comments',
+          { owner, repo: name, pull_number: pr, per_page: 100, page },
+        );
+        for (const comment of data) {
+          if (comment.pull_request_review_id !== reviewId) continue;
+          comments.push({ id: Number(comment.id), path: comment.path, line: comment.line ?? null });
+        }
+        if (data.length < 100) return comments;
+      }
     },
 
     async getReactions({ repo, installationId }, commentId) {
