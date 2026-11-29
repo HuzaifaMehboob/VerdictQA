@@ -1,9 +1,11 @@
+import path from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Webhooks } from '@octokit/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
 import { RunQueue } from '../src/github/run-queue.service';
+import { JobStore } from '../src/jobs/job-store';
 
 const secret = 'test-webhook-secret';
 const signer = new Webhooks({ secret });
@@ -11,6 +13,7 @@ const signer = new Webhooks({ secret });
 const labelled = JSON.stringify({
   action: 'labeled',
   label: { name: 'ready-for-qa' },
+  installation: { id: 4242 },
   repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
   pull_request: {
     number: 7,
@@ -23,6 +26,7 @@ const labelled = JSON.stringify({
 describe('API', () => {
   let app: NestFastifyApplication;
   let enqueue: ReturnType<typeof vi.spyOn>;
+  let store: JobStore;
 
   const deliver = async (event: string, body: string, signature?: string) =>
     app.inject({
@@ -37,7 +41,11 @@ describe('API', () => {
     });
 
   beforeAll(async () => {
-    app = await createApp(parseApiEnv({ GITHUB_WEBHOOK_SECRET: secret }), { logger: false });
+    store = new JobStore(':memory:');
+    app = await createApp(parseApiEnv({ GITHUB_WEBHOOK_SECRET: secret }, '/repo'), {
+      logger: false,
+      store,
+    });
     enqueue = vi.spyOn(app.get(RunQueue), 'enqueue');
   });
   beforeEach(() => {
@@ -53,19 +61,22 @@ describe('API', () => {
     expect(response.body).toBe('ok');
   });
 
-  it('queues a run for a correctly signed ready-for-qa label event', async () => {
+  it('stores a job for a correctly signed ready-for-qa label event', async () => {
     const response = await deliver('pull_request', labelled, await signer.sign(labelled));
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       result: 'queue',
-      detail: 'PD-12 for HuzaifaMehboob/VerdictQA#7',
+      detail: 'job 1: PD-12 for HuzaifaMehboob/VerdictQA#7',
     });
-    expect(enqueue).toHaveBeenCalledWith({
+    expect(enqueue).toHaveBeenCalledOnce();
+    expect(store.get(1)).toMatchObject({
       ticket: 'PD-12',
       repo: 'HuzaifaMehboob/VerdictQA',
       pr: 7,
       sha: 'abc123def456',
-      trigger: 'labeled',
+      installationId: 4242,
+      status: 'queued',
+      attempts: 0,
     });
   });
 
@@ -101,8 +112,13 @@ describe('API', () => {
 });
 
 describe('parseApiEnv', () => {
-  it('defaults the port and requires the webhook secret', () => {
-    expect(parseApiEnv({ GITHUB_WEBHOOK_SECRET: 's' })).toEqual({ port: 3000, webhookSecret: 's' });
-    expect(() => parseApiEnv({})).toThrow(/GITHUB_WEBHOOK_SECRET: is not set/);
+  it('defaults the port and database, and requires the webhook secret', () => {
+    const root = path.resolve('/repo');
+    expect(parseApiEnv({ GITHUB_WEBHOOK_SECRET: 's' }, root)).toEqual({
+      port: 3000,
+      webhookSecret: 's',
+      dbPath: path.join(root, 'data', 'qa.db'),
+    });
+    expect(() => parseApiEnv({}, root)).toThrow(/GITHUB_WEBHOOK_SECRET: is not set/);
   });
 });

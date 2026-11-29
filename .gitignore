@@ -22,3 +22,6 @@ runs/
 
 # GitHub App private keys
 *.pem
+
+# Local job database (apps/api)
+data/

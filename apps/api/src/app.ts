@@ -6,14 +6,19 @@ import { API_ENV, type ApiEnv } from './env';
 import { GithubWebhooksController } from './github/webhooks.controller';
 import { RunQueue } from './github/run-queue.service';
 import { HealthController } from './health.controller';
+import { JobStore } from './jobs/job-store';
 
 @Module({})
 export class AppModule {
-  static register(env: ApiEnv): DynamicModule {
+  static register(env: ApiEnv, store: JobStore): DynamicModule {
     return {
       module: AppModule,
       controllers: [HealthController, GithubWebhooksController],
-      providers: [{ provide: API_ENV, useValue: env }, RunQueue],
+      providers: [
+        { provide: API_ENV, useValue: env },
+        { provide: JobStore, useValue: store },
+        RunQueue,
+      ],
     };
   }
 }
@@ -24,10 +29,10 @@ export class AppModule {
  */
 export async function createApp(
   env: ApiEnv,
-  options: { logger?: LoggerService | LogLevel[] | false } = {},
+  options: { logger?: LoggerService | LogLevel[] | false; store?: JobStore } = {},
 ): Promise<NestFastifyApplication> {
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register(env),
+    AppModule.register(env, options.store ?? new JobStore(env.dbPath)),
     new FastifyAdapter(),
     { rawBody: true, logger: options.logger },
   );

@@ -59,19 +59,14 @@ export class GithubWebhooksController {
 
     const decision = decideEvent(event ?? '', payload);
     switch (decision.kind) {
-      case 'queue':
-        this.queue.enqueue(decision.run);
+      case 'queue': {
+        const job = this.queue.enqueue(decision.run);
+        const ticket = decision.run.ticket ?? 'no ticket';
         return {
           result: 'queue',
-          detail: `${decision.run.ticket} for ${decision.run.repo}#${decision.run.pr}`,
+          detail: `job ${job.id}: ${ticket} for ${decision.run.repo}#${decision.run.pr}`,
         };
-      case 'no-ticket':
-        this.logger.warn(
-          `No Jira ticket found for ${decision.repo}#${decision.pr} ` +
-            `(branch "${decision.branch}", title "${decision.title}"); ` +
-            'the PR will get a "No Jira ticket found" comment once commenting is added (week 6)',
-        );
-        return { result: 'no-ticket' };
+      }
       case 'ignore':
         this.logger.debug(`Ignored: ${decision.reason}`);
         return decision.reason === 'ping'

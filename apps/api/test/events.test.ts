@@ -17,6 +17,7 @@ const pullRequest = ({
 } = {}) => ({
   action,
   label: { name: label },
+  installation: { id: 4242 },
   repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
   pull_request: {
     number: 7,
@@ -35,6 +36,9 @@ describe('decideEvent', () => {
         repo: 'HuzaifaMehboob/VerdictQA',
         pr: 7,
         sha: 'abc123def456',
+        installationId: 4242,
+        branch: 'feature/PD-12-add-item',
+        title: 'Add item',
         trigger: 'labeled',
       },
     });
@@ -66,17 +70,13 @@ describe('decideEvent', () => {
     expect(decision).toMatchObject({ kind: 'queue', run: { ticket: 'PD-3' } });
   });
 
-  it('reports a labelled PR with no Jira key', () => {
-    expect(
-      decideEvent('pull_request', pullRequest({ branch: 'feature/add-item', title: 'Add item' })),
-    ).toEqual({
-      kind: 'no-ticket',
-      repo: 'HuzaifaMehboob/VerdictQA',
-      pr: 7,
-      sha: 'abc123def456',
-      branch: 'feature/add-item',
-      title: 'Add item',
-    });
+  it('still queues a labelled PR with no Jira key, without a ticket, so it gets a comment', () => {
+    const decision = decideEvent(
+      'pull_request',
+      pullRequest({ branch: 'feature/add-item', title: 'Add item' }),
+    );
+    expect(decision).toMatchObject({ kind: 'queue', run: { branch: 'feature/add-item' } });
+    expect(decision.kind === 'queue' && decision.run.ticket).toBeFalsy();
   });
 
   it('ignores other actions, other events and odd payloads', () => {
