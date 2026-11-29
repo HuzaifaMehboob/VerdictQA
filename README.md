@@ -10,7 +10,7 @@ An agent that reads Jira tickets and tests a web app against their acceptance cr
 | `packages/shared` | Config schema (Zod) and loader shared by every package      |
 | `packages/db`     | Drizzle + SQLite schema, migrations, job and run storage    |
 | `apps/api`        | NestJS API: receives GitHub webhooks for labelled PRs       |
-| `apps/web`        | Next.js dashboard: GitHub login, repo on/off switches       |
+| `apps/web`        | Next.js dashboard: login, repos, runs, settings per repo    |
 | `apps/demo`       | Tiny static demo app the agent tests, deployed on Vercel    |
 | `docs/`           | Jira tickets for the demo app, notes                        |
 
@@ -196,7 +196,7 @@ npm run worker -w apps/api   # runs queued jobs
 
 ## Dashboard (`apps/web`)
 
-Log in with GitHub and switch repos on or off.
+Log in with GitHub, switch repos on or off, read runs and change settings per repo.
 
 ```sh
 npm run dev -w apps/api   # API on :3000
@@ -207,6 +207,9 @@ npm run dev -w apps/web   # dashboard on http://localhost:3001 (proxies /api/* t
 - **Sessions:** an httpOnly, SameSite=Lax cookie holding a random token. The database stores only its SHA-256 hash, plus the user's GitHub token encrypted. When GitHub stops accepting the token, the session ends.
 - **Protected API:** every dashboard route needs a session. `/health`, `/webhooks/github`, `/artifacts` and the login routes are public. Any 401 sends the dashboard to `/login`.
 - **Repos:** the page lists every repo the logged-in user can reach through the App, with a switch. **Repos start switched off** (from week 9 on), and the worker skips jobs for repos that are off.
+- **Runs:** `/runs` lists runs newest first (result, ticket, repo, PR, pass count such as 3/4, cost, date), filtered by repo, ticket and result, 20 per page. The filters live in the URL. A row opens `/runs/<id>`: ✓ passed, ✗ real bug, ⚠ needs attention per criterion, with the triage reason, screenshots, the generated test (syntax-highlighted), usage per step, and links to the PR and the Jira ticket. **Re-run** queues the same PR, commit and ticket again (refused while the repo is switched off).
+- **Settings:** `/settings` edits, per repo, the model for each step, the usage cap (model calls per run), the staging URL, the production URLs and the smoke pages. The form and the API check them with the same Zod schema (`@qa/shared/settings`). The worker uses a repo's saved settings and falls back to `qa.config.yaml`; **Reset** goes back to the file. Testing production (`target.allowProduction`) can only be allowed in `qa.config.yaml`.
+- **Access:** every repo, run and settings endpoint only shows repos the user can reach through the App's installations; others are 404.
 
 ## Safety: screenshots, secrets and logs
 
@@ -220,7 +223,7 @@ npm run dev -w apps/web   # dashboard on http://localhost:3001 (proxies /api/* t
 
 Drizzle ORM on SQLite (`better-sqlite3`), in `data/qa.db` by default
 (`QA_DB_PATH` changes it). Tables: `repos`, `jobs`, `runs`, `results`,
-`artifacts`.
+`artifacts`, `credentials`, `sessions`, `repo_settings`.
 
 ```sh
 npm run db:generate -w packages/db   # write a migration after changing src/schema.ts
