@@ -1,8 +1,9 @@
 import { format } from 'prettier';
+import { askValidated } from './answer';
 import type { Ask } from './claude';
 import type { Ticket } from './jira';
 import type { Criterion } from './parse';
-import { tagTestTitle } from './tags';
+import { tagTestTitle, type CriterionRef } from './tags';
 
 export const PLAN_SYSTEM_PROMPT =
   'You write Playwright end-to-end tests in TypeScript. Reply with code only.';
@@ -113,51 +114,37 @@ export async function checkSyntax(code: string): Promise<void> {
   }
 }
 
+/**
+ * Turns a model's answer into a usable test: code only, title tagged with
+ * the criterion, valid syntax. Throws {@link PlanError} otherwise.
+ */
+export async function prepareTestCode(answer: string, ref: CriterionRef): Promise<string> {
+  const code = tagTestTitle(extractCode(answer), ref);
+  if (!code) throw new PlanError('the test title is not a plain quoted string');
+  await checkSyntax(code);
+  return code;
+}
+
 export interface WriteTestOptions {
   ask: Ask;
   model: string;
 }
 
 /** Asks the plan model for one test() for one criterion. Retries once if the code is unusable. */
-export async function writeTest(
-  input: PlanInput,
-  { ask, model }: WriteTestOptions,
-): Promise<string> {
-  const prompt = planPrompt(input);
-  const label = `plan ${input.ticket.key} ${input.criterion.id}`;
-
+export function writeTest(input: PlanInput, { ask, model }: WriteTestOptions): Promise<string> {
   const ref = { ticketKey: input.ticket.key, criterionId: input.criterion.id };
-  const attempt = async (text: string): Promise<string> => {
-    const code = tagTestTitle(extractCode(text), ref);
-    if (!code) throw new PlanError('the test title is not a plain quoted string');
-    await checkSyntax(code);
-    return code;
-  };
-
-  const first = await ask({ model, prompt, system: PLAN_SYSTEM_PROMPT, label });
-  try {
-    return await attempt(first);
-  } catch (error) {
-    if (!(error instanceof PlanError)) throw error;
-    const second = await ask({
+  return askValidated({
+    ask,
+    request: {
       model,
+      prompt: planPrompt(input),
       system: PLAN_SYSTEM_PROMPT,
-      label: `${label} (retry)`,
-      prompt: `${prompt}
-
-Your previous answer was not usable: ${error.message}.
-Previous answer:
-<<<
-${first}
->>>
-Reply again with only the corrected test(...) call.`,
-    });
-    try {
-      return await attempt(second);
-    } catch (retryError) {
-      throw new PlanError(
-        `Could not write a test for ${input.ticket.key} ${input.criterion.id} after one retry: ${(retryError as Error).message}`,
-      );
-    }
-  }
+      step: 'plan',
+      label: `plan ${input.ticket.key} ${input.criterion.id}`,
+    },
+    validate: (answer) => prepareTestCode(answer, ref),
+    Invalid: PlanError,
+    expected: 'the corrected test(...) call',
+    giveUp: `Could not write a test for ${input.ticket.key} ${input.criterion.id}`,
+  });
 }
