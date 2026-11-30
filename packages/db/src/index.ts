@@ -4,6 +4,8 @@ export { CredentialStore } from './credentials';
 export { JobStore, MAX_ATTEMPTS } from './jobs';
 export type { Job, JobStatus, NewJob } from './jobs';
 export { findRepo, findRepos, setRepoEnabled, upsertRepo } from './repos';
+export { overview } from './overview';
+export type { Overview, OverviewActivity, OverviewDay, OverviewTotals } from './overview';
 export { RepoSettingsStore } from './repo-settings';
 export { ReviewStore } from './reviews';
 export type {

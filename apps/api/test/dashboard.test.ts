@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { findRepo, openDb, SessionStore, setRepoEnabled, type Db } from '@qa/db';
+import { findRepo, openDb, RunStore, SessionStore, setRepoEnabled, type Db } from '@qa/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { parseApiEnv } from '../src/env';
@@ -53,14 +53,17 @@ describe('dashboard API', () => {
   });
 
   describe('protection', () => {
-    it.each(['/auth/me', '/repos'])('%s answers 401 without a session', async (url) => {
-      await start();
-      expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
-      expect(
-        (await app.inject({ method: 'GET', url, headers: { cookie: 'qa_session=forged' } }))
-          .statusCode,
-      ).toBe(401);
-    });
+    it.each(['/auth/me', '/repos', '/overview'])(
+      '%s answers 401 without a session',
+      async (url) => {
+        await start();
+        expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+        expect(
+          (await app.inject({ method: 'GET', url, headers: { cookie: 'qa_session=forged' } }))
+            .statusCode,
+        ).toBe(401);
+      },
+    );
 
     it('keeps /health public', async () => {
       await start();
@@ -115,6 +118,29 @@ describe('dashboard API', () => {
       expect(
         (await app.inject({ method: 'GET', url: '/auth/me', headers: { cookie } })).statusCode,
       ).toBe(401);
+    });
+  });
+
+  describe('overview', () => {
+    it("counts only the user's repos, for the requested number of days", async () => {
+      const runs = new RunStore(db);
+      const run = { installationId: 7, ticket: 'PD-2', sha: 'abc', url: 'https://p.example' };
+      runs.start({ ...run, repo: 'HuzaifaMehboob/VerdictQA', pr: 8 });
+      runs.start({ ...run, repo: 'someone/else', pr: 1 });
+      await start();
+      const response = await app.inject({
+        method: 'GET',
+        url: '/overview?days=7',
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.days).toBe(7);
+      expect(body.daily).toHaveLength(7);
+      expect(body.current).toMatchObject({ runs: 1, prsTested: 1 });
+      expect(body.recent).toEqual([
+        expect.objectContaining({ repo: 'HuzaifaMehboob/VerdictQA', pr: 8 }),
+      ]);
     });
   });
 
