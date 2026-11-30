@@ -13,7 +13,7 @@ import {
   type TooltipProps,
 } from 'recharts';
 import type { Overview } from '@/lib/api';
-import { formatCost, formatDay } from '@/lib/format';
+import { formatDay } from '@/lib/format';
 
 type Day = Overview['daily'][number];
 
@@ -114,8 +114,14 @@ export function ActivityChart({ daily }: { daily: Day[] }) {
   );
 }
 
-/** Estimated model spend per day (list price), one series. */
-export function CostChart({ daily }: { daily: Day[] }) {
+/** Credits used per day, one series. `format` turns list-price cost into credits. */
+export function CreditsChart({
+  daily,
+  format,
+}: {
+  daily: Day[];
+  format: (costUsd: number) => string;
+}) {
   return (
     <>
       <div className="h-64 w-full" aria-hidden>
@@ -141,16 +147,16 @@ export function CostChart({ daily }: { daily: Day[] }) {
               axisLine={false}
               width={48}
               tick={AXIS}
-              tickFormatter={(value: number) => formatCost(value)}
+              tickFormatter={(value: number) => format(value)}
             />
             <Tooltip
               cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '3 3' }}
-              content={<ChartTooltip format={formatCost} />}
+              content={<ChartTooltip format={format} />}
             />
             <Area
               type="monotone"
               dataKey="costUsd"
-              name="Spend"
+              name="Credits"
               stroke="var(--chart-cost)"
               strokeWidth={2}
               fill="url(#cost-fill)"
@@ -161,9 +167,9 @@ export function CostChart({ daily }: { daily: Day[] }) {
         </ResponsiveContainer>
       </div>
       <DataTable
-        caption="Estimated spend per day"
-        columns={['Day', 'Spend']}
-        rows={daily.map((day) => [formatDay(day.date), formatCost(day.costUsd)])}
+        caption="Credits used per day"
+        columns={['Day', 'Credits']}
+        rows={daily.map((day) => [formatDay(day.date), format(day.costUsd)])}
       />
     </>
   );

@@ -10,8 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import type { RunResult, RunSummary } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-export { formatCost, formatDate } from '@/lib/format';
-
 type Variant = 'good' | 'warning' | 'serious' | 'critical' | 'secondary';
 
 /** One place for what each state is called and how it looks: icon + word + status color. */

@@ -181,6 +181,7 @@ export interface Overview {
 }
 
 export const getOverview = (days: number) => api<Overview>(`/overview?days=${days}`);
+export const getMeta = () => api<{ creditValueUsd: number }>('/meta');
 
 export const getRuns = (filters: RunFilters) => {
   const query = new URLSearchParams(

@@ -10,6 +10,9 @@ models:
 usage:
   maxPerRun: 50 # stop a run after this many model calls
 
+credits:
+  valueUsd: 0.10 # the dashboard shows usage in credits: 1 credit = this much model usage at list price
+
 target:
   stagingUrl: https://your-staging-app.example.com # preview or staging only
   productionUrls: # full test runs are refused here; use smoke mode instead

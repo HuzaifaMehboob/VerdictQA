@@ -1,11 +1,5 @@
 /** Display formats shared by every page. */
 
-export function formatCost(costUsd: number | null | undefined): string {
-  if (costUsd == null) return '–';
-  if (costUsd === 0) return '$0';
-  return `$${costUsd.toFixed(costUsd < 0.1 ? 3 : 2)}`;
-}
-
 /** 703884 → "704K", 1250 → "1.3K". */
 export function formatCompact(value: number): string {
   return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(

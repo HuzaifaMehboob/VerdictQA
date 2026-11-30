@@ -17,7 +17,8 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getRepos, getReviews, type ReviewFinding, type ReviewItem } from '@/lib/api';
-import { formatCost, formatDate } from '@/lib/format';
+import { useCredits } from '@/lib/credits';
+import { formatDate } from '@/lib/format';
 
 const SEVERITY = {
   P0: { variant: 'critical', label: 'P0' },
@@ -108,6 +109,7 @@ export default function ReviewsPage() {
 }
 
 function ReviewCard({ review }: { review: ReviewItem }) {
+  const credits = useCredits();
   const bySeverity = (['P0', 'P1', 'P2'] as const)
     .map(
       (severity) =>
@@ -154,7 +156,7 @@ function ReviewCard({ review }: { review: ReviewItem }) {
           )}
           <span className="text-xs text-muted-foreground tabular-nums">
             {review.usage
-              ? `${review.usage.calls} calls · ${formatCost(review.usage.costUsd)}`
+              ? `${review.usage.calls} calls · ${credits.format(review.usage.costUsd)} credits`
               : '–'}
           </span>
           {review.reviewUrl && (
