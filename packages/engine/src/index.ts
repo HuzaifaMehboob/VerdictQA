@@ -63,6 +63,6 @@ export { loadTicketsFile, parseTicketsMarkdown, ticketsFileSource } from './tick
 export { triageFailure, TriageError, triagePrompt } from './triage';
 export type { TriageAnswer, TriageInput } from './triage';
 export { UsageLimitError, UsageMeter } from './usage';
-export type { UsageReport, UsageTotals } from './usage';
+export type { CallUsage, UsageReport, UsageTotals } from './usage';
 export { assertNotBlockedByVercel, VERCEL_BYPASS_ENV, vercelBypassHeaders } from './vercel';
 export { loadDotEnv, run } from './cli';

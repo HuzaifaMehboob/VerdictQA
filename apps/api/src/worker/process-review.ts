@@ -176,12 +176,13 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
         body: inlineCommentBody(finding),
       })),
     });
-    const { total } = usage.report();
+    const { total, calls } = usage.report();
     deps.reviews.finish(review.id, {
       headSha: pull.headSha,
       summary: result.summary,
       reviewUrl,
       usage: total,
+      usageDetail: calls,
       confidence: result.confidence,
       fileHashes: result.fileHashes,
       findings: [

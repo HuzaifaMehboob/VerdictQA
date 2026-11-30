@@ -1,4 +1,4 @@
-import type { Ask, AskClaudeRequest, ClaudeAnswer, UsageStep } from './claude';
+import type { Ask, AskClaudeRequest, ClaudeAnswer, TokenUsage, UsageStep } from './claude';
 
 export class UsageLimitError extends Error {
   override name = 'UsageLimitError';
@@ -12,11 +12,23 @@ export interface UsageTotals {
   costUsd: number;
 }
 
+/** One model call, broken down so cost can be traced to its cause. */
+export interface CallUsage extends TokenUsage {
+  step: UsageStep | 'other';
+  label?: string;
+  model: string;
+  durationMs: number;
+  turns?: number;
+  costUsd: number;
+}
+
 export interface UsageReport {
   /** `usage.maxPerRun`: the most model calls one run may make. */
   maxCalls: number;
   total: UsageTotals;
   byStep: Partial<Record<UsageStep | 'other', UsageTotals>>;
+  /** Every call in order. */
+  calls: CallUsage[];
 }
 
 const empty = (): UsageTotals => ({ calls: 0, tokens: 0, costUsd: 0 });
@@ -29,6 +41,7 @@ const empty = (): UsageTotals => ({ calls: 0, tokens: 0, costUsd: 0 });
 export class UsageMeter {
   private readonly total = empty();
   private readonly byStep: UsageReport['byStep'] = {};
+  private readonly calls: CallUsage[] = [];
 
   constructor(readonly maxCalls: number) {}
 
@@ -42,7 +55,7 @@ export class UsageMeter {
         );
       }
       const answer = await call(request);
-      this.record(request.step ?? 'other', answer);
+      this.record(request, answer);
       return answer.text;
     };
   }
@@ -52,11 +65,25 @@ export class UsageMeter {
       maxCalls: this.maxCalls,
       total: { ...this.total },
       byStep: structuredClone(this.byStep),
+      calls: structuredClone(this.calls),
     };
   }
 
-  private record(step: UsageStep | 'other', answer: ClaudeAnswer): void {
+  private record(request: AskClaudeRequest, answer: ClaudeAnswer): void {
+    const step = request.step ?? 'other';
     const { input, output, cacheRead, cacheCreation } = answer.tokens;
+    this.calls.push({
+      step,
+      ...(request.label && { label: request.label }),
+      model: answer.model,
+      durationMs: answer.durationMs,
+      input,
+      output,
+      cacheRead,
+      cacheCreation,
+      ...(answer.turns !== undefined && { turns: answer.turns }),
+      costUsd: answer.costUsd ?? 0,
+    });
     const tokens = input + output + cacheRead + cacheCreation;
     const totals = (this.byStep[step] ??= empty());
     for (const target of [this.total, totals]) {

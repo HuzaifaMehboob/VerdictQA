@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MAX_ATTEMPTS, openDb, ReviewStore, setRepoEnabled, type Db } from '../src';
+import { eq } from 'drizzle-orm';
+import { MAX_ATTEMPTS, openDb, ReviewStore, schema, setRepoEnabled, type Db } from '../src';
 
 const REPO = 'acme/shop';
 const review = { repo: REPO, pr: 8, installationId: 7, trigger: 'label' as const };
@@ -65,6 +66,33 @@ describe('ReviewStore', () => {
       expect.objectContaining({ path: 'app.js', line: 42, severity: 'P0', inline: true }),
     ]);
     expect(store.findings(id)[0]!.suggestion).toContain('items.filter');
+  });
+
+  it('saves the breakdown of every model call', () => {
+    const { id } = store.add(review);
+    store.takeNext();
+    const call = {
+      step: 'review',
+      label: 'review acme/shop#8 part 1',
+      model: 'sonnet',
+      durationMs: 5000,
+      input: 12,
+      output: 800,
+      cacheRead: 40000,
+      cacheCreation: 9000,
+      turns: 6,
+      costUsd: 0.05,
+    };
+    store.finish(id, {
+      headSha: 'abc123',
+      summary: '',
+      reviewUrl: 'https://github.com/acme/shop/pull/8#pullrequestreview-1',
+      usageDetail: [call],
+      fileHashes: {},
+      findings: [],
+    });
+    const row = db.select().from(schema.reviews).where(eq(schema.reviews.id, id)).get();
+    expect(row?.usageDetail).toEqual([call]);
   });
 
   it("remembers the PR's latest file hashes and posted findings", () => {

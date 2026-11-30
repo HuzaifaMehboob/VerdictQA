@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, ne, sql } from 'dri
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
-import { findings, repos, reviews } from './schema';
+import { findings, repos, reviews, type ReviewCallUsage } from './schema';
 
 /**
  * The code review queue (week 13): the webhook server adds a review when a PR
@@ -66,6 +66,8 @@ export interface FinishReviewInput {
   summary: string;
   reviewUrl: string;
   usage?: { calls: number; tokens: number; costUsd: number };
+  /** Every model call of the review, for tracing cost. */
+  usageDetail?: ReviewCallUsage[];
   /** 0 (do not merge) to 5 (safe to merge). */
   confidence?: number;
   /** A hash of each reviewable file's diff, so the next review skips unchanged files. */
@@ -187,6 +189,7 @@ export class ReviewStore {
           usageCalls: input.usage?.calls ?? null,
           usageTokens: input.usage?.tokens ?? null,
           usageCostUsd: input.usage?.costUsd ?? null,
+          usageDetail: input.usageDetail ?? null,
           confidence: input.confidence ?? null,
           fileHashes: input.fileHashes,
           error: null,

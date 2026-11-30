@@ -50,6 +50,13 @@
       "when": 1795982945044,
       "tag": "0006_review-feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796067604498,
+      "tag": "0007_review-usage-detail",
+      "breakpoints": true
     }
   ]
 }

@@ -55,6 +55,8 @@ export interface ClaudeAnswer {
   /** As reported by Claude Code (list price; a subscription is not billed per call). */
   costUsd?: number;
   tokens: TokenUsage;
+  /** Model turns inside the call (more than 1 when the reviewer uses tools). */
+  turns?: number;
 }
 
 /** Sends a prompt and returns the answer text. The engine's steps depend on this, not on the CLI. */
@@ -82,6 +84,7 @@ const resultSchema = z.object({
   is_error: z.boolean(),
   result: z.string().optional(),
   total_cost_usd: z.number().optional(),
+  num_turns: z.number().optional(),
   usage: z
     .object({
       input_tokens: z.number().default(0),
@@ -186,6 +189,7 @@ export async function askClaude(
       cacheRead: usage?.cache_read_input_tokens ?? 0,
       cacheCreation: usage?.cache_creation_input_tokens ?? 0,
     },
+    ...(parsed.num_turns !== undefined && { turns: parsed.num_turns }),
   };
 }
 

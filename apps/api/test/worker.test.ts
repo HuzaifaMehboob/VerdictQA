@@ -54,6 +54,7 @@ const testRun: TestRun = {
     maxCalls: 50,
     total: { calls: 1, tokens: 3400, costUsd: 0.014 },
     byStep: { repair: { calls: 1, tokens: 3400, costUsd: 0.014 } },
+    calls: [],
   },
 };
 
