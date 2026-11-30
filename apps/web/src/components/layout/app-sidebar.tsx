@@ -96,22 +96,33 @@ export function SidebarNav({
   );
 }
 
-/** The desktop sidebar: full width, or icons only when collapsed. Hidden on phones. */
+/**
+ * The desktop sidebar: full width, or icons only when collapsed. Hidden on
+ * phones. It is fixed to the window so it always runs top to bottom (a sticky
+ * one stops at the end of its parent); the spacer keeps its width in the layout.
+ */
 export function AppSidebar() {
+  const width = 'w-64 transition-[width] duration-200 md:collapsed:w-16';
   return (
-    <aside
-      className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:flex md:collapsed:w-16"
-      aria-label="Sidebar"
-    >
-      <div className="p-3">
-        <Logo compact />
-      </div>
-      <div className="flex-1 overflow-y-auto px-3 py-2">
-        <SidebarNav compact />
-      </div>
-      <div className="border-t border-sidebar-border p-3">
-        <UserMenu compact />
-      </div>
-    </aside>
+    <>
+      <div className={cn('hidden shrink-0 md:block', width)} aria-hidden />
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-20 hidden flex-col border-r border-sidebar-border bg-sidebar md:flex',
+          width,
+        )}
+        aria-label="Sidebar"
+      >
+        <div className="p-3">
+          <Logo compact />
+        </div>
+        <div className="flex-1 overflow-y-auto px-3 py-2">
+          <SidebarNav compact />
+        </div>
+        <div className="border-t border-sidebar-border p-3">
+          <UserMenu compact />
+        </div>
+      </aside>
+    </>
   );
 }

@@ -38,11 +38,7 @@ export function PageHeader({
 
 /** The column every page sits in: full width, sections spaced evenly. */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('mx-auto flex w-full max-w-[1400px] flex-col gap-6', className)}>
-      {children}
-    </div>
-  );
+  return <div className={cn('flex w-full flex-col gap-6', className)}>{children}</div>;
 }
 
 /** A row of filters that wraps on small screens. */
