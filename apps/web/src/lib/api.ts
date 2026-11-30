@@ -148,6 +148,40 @@ export class ValidationError extends Error {
   }
 }
 
+export interface OverviewTotals {
+  prsTested: number;
+  prsReviewed: number;
+  runs: number;
+  reviews: number;
+  calls: number;
+  tokens: number;
+  costUsd: number;
+  realBugs: number;
+  findings: number;
+  criteriaPassed: number;
+  criteriaTotal: number;
+}
+
+export interface Overview {
+  days: number;
+  current: OverviewTotals;
+  previous: OverviewTotals;
+  daily: { date: string; runs: number; reviews: number; costUsd: number }[];
+  outcomes: { passed: number; real_bug: number; attention: number; crashed: number };
+  severity: { P0: number; P1: number; P2: number };
+  recent: {
+    type: 'run' | 'review';
+    id: number;
+    repo: string;
+    pr: number;
+    status: string;
+    detail: string;
+    at: string;
+  }[];
+}
+
+export const getOverview = (days: number) => api<Overview>(`/overview?days=${days}`);
+
 export const getRuns = (filters: RunFilters) => {
   const query = new URLSearchParams(
     Object.entries(filters)

@@ -7,11 +7,24 @@ import {
   type RepoSettings,
 } from '@qa/shared/settings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { formatDate } from '@/components/run-status';
+import { CheckCircle2, FolderGit2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { EmptyState, ErrorMessage, PageBody, PageHeader, RepoSelect } from '@/components/page';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Field, FieldGroup, SwitchField } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getRepos,
   getSettings,
@@ -20,6 +33,7 @@ import {
   ValidationError,
   type SettingsResponse,
 } from '@/lib/api';
+import { formatDate } from '@/lib/format';
 
 const STEPS = [
   { key: 'parse', label: 'Parse', hint: 'reads the ticket into criteria' },
@@ -29,8 +43,6 @@ const STEPS = [
 ] as const;
 
 const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'];
-
-const input = 'h-9 w-full rounded-md border bg-background px-3 text-sm';
 
 /** The form keeps plain strings; lists are one entry per line. */
 type Form = Record<(typeof STEPS)[number]['key'], string> & {
@@ -91,7 +103,7 @@ const fromForm = (f: Form) => ({
   },
 });
 
-/** Settings per repo (QA-25), checked with the same schema the API uses. */
+/** Settings per repo, checked with the same schema the API uses. */
 export default function SettingsPage() {
   const repos = useQuery({ queryKey: ['repos'], queryFn: getRepos });
   const [repo, setRepo] = useState('');
@@ -103,39 +115,34 @@ export default function SettingsPage() {
     '';
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          Models, usage cap and test URLs for one repo. Repos without their own settings use
-          qa.config.yaml.
-        </p>
-      </div>
+    <PageBody>
+      <PageHeader
+        title="Settings"
+        description="Models, limits, test URLs and code review for one repository. A repository without its own settings uses qa.config.yaml."
+        actions={
+          repos.data &&
+          repos.data.repos.length > 0 && (
+            <RepoSelect
+              repos={repos.data.repos}
+              value={selected}
+              onChange={setRepo}
+              className="w-full"
+            />
+          )
+        }
+      />
 
-      {repos.isPending && <Skeleton className="h-9 w-72" />}
+      {repos.isPending && <Skeleton className="h-96 w-full rounded-xl" />}
       {repos.data?.repos.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No repositories yet. Install the App on a repository first.
-        </p>
-      )}
-      {repos.data && repos.data.repos.length > 0 && (
-        <select
-          aria-label="Repository"
-          className={`${input} max-w-sm`}
-          value={selected}
-          onChange={(e) => setRepo(e.target.value)}
-        >
-          {repos.data.repos.map((r) => (
-            <option key={r.fullName} value={r.fullName}>
-              {r.fullName}
-              {r.enabled ? '' : ' (switched off)'}
-            </option>
-          ))}
-        </select>
+        <Card>
+          <EmptyState icon={FolderGit2} title="No repositories yet">
+            Install the GitHub App on a repository first.
+          </EmptyState>
+        </Card>
       )}
 
       {selected && <SettingsForm key={selected} repo={selected} />}
-    </div>
+    </PageBody>
   );
 }
 
@@ -169,13 +176,9 @@ function SettingsForm({ repo }: { repo: string }) {
   });
 
   if (current.isError && current.error.name !== 'UnauthorizedError') {
-    return (
-      <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-        Could not load the settings: {current.error.message}
-      </p>
-    );
+    return <ErrorMessage>Could not load the settings: {current.error.message}</ErrorMessage>;
   }
-  if (!form || !current.data) return <Skeleton className="h-96 w-full" />;
+  if (!form || !current.data) return <Skeleton className="h-96 w-full rounded-xl" />;
 
   const set =
     <K extends keyof Form>(key: K) =>
@@ -201,177 +204,231 @@ function SettingsForm({ repo }: { repo: string }) {
   const { source, updatedAt, updatedBy } = current.data;
 
   return (
-    <form onSubmit={submit} className="space-y-8" noValidate>
-      <p className="text-sm text-muted-foreground">
-        {source === 'repo'
-          ? `Saved for this repo${updatedBy ? ` by ${updatedBy}` : ''}${updatedAt ? ` on ${formatDate(updatedAt)}` : ''}.`
-          : 'Showing the qa.config.yaml defaults; saving stores them for this repo.'}
-      </p>
+    <form onSubmit={submit} noValidate className="grid gap-6">
+      <Card className="gap-0 px-5 py-6 md:px-8 md:py-8">
+        <div className="mb-8 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {source === 'repo' ? (
+            <>
+              <Badge variant="secondary">Repository settings</Badge>
+              <span>
+                Saved{updatedBy ? ` by ${updatedBy}` : ''}
+                {updatedAt ? ` on ${formatDate(updatedAt)}` : ''}.
+              </span>
+            </>
+          ) : (
+            <>
+              <Badge variant="outline">Defaults</Badge>
+              <span>
+                Showing the qa.config.yaml defaults. Saving stores them for this repository.
+              </span>
+            </>
+          )}
+        </div>
 
-      <Fieldset title="Models" hint="The Claude model each step uses.">
-        <datalist id="models">
-          {MODELS.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-        {STEPS.map((step) => (
-          <Field
-            key={step.key}
-            label={step.label}
-            hint={step.hint}
-            error={error(`models.${step.key}`)}
-          >
-            <input
-              className={input}
-              list="models"
-              value={form[step.key]}
-              onChange={(e) => set(step.key)(e.target.value)}
-            />
-          </Field>
-        ))}
-      </Fieldset>
-
-      <Fieldset title="Usage cap">
-        <Field
-          label="Model calls per run"
-          hint="The run stops before going past this."
-          error={error('usage.maxPerRun')}
-        >
-          <input
-            className={`${input} max-w-32`}
-            type="number"
-            min={1}
-            value={form.maxPerRun}
-            onChange={(e) => set('maxPerRun')(e.target.value)}
-          />
-        </Field>
-      </Fieldset>
-
-      <Fieldset
-        title="Where to test"
-        hint="PRs are tested on their Vercel preview, or on the staging URL when there is none."
-      >
-        <Field label="Staging URL" hint="Optional." error={error('target.stagingUrl')}>
-          <input
-            className={input}
-            placeholder="https://staging.example.com"
-            value={form.stagingUrl}
-            onChange={(e) => set('stagingUrl')(e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Production URLs"
-          hint="One per line. The agent never tests these; allowing it is only possible in qa.config.yaml."
-          error={error('target.productionUrls')}
-        >
-          <textarea
-            className={`${input} h-20 py-2`}
-            value={form.productionUrls}
-            onChange={(e) => set('productionUrls')(e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Smoke test pages"
-          hint="One path per line, opened in smoke mode."
-          error={error('smoke.pages')}
-        >
-          <textarea
-            className={`${input} h-20 py-2`}
-            value={form.smokePages}
-            onChange={(e) => set('smokePages')(e.target.value)}
-          />
-        </Field>
-      </Fieldset>
-
-      <Fieldset
-        title="Code review"
-        hint="Reviews run on the verdictqa-review label or an @verdictqa review comment. Add .verdictqa/rules.md to the repo for team rules."
-      >
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium">Review code in this repo</span>
-          <Switch checked={form.reviewEnabled} onCheckedChange={set('reviewEnabled')} />
-        </label>
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium">
-            Review new commits
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              while the PR has the label
-            </span>
-          </span>
-          <Switch checked={form.reviewOnPush} onCheckedChange={set('reviewOnPush')} />
-        </label>
-        <Field
-          label="Strictness"
-          hint={STRICTNESS_HINT[form.strictness as keyof typeof STRICTNESS_HINT]}
-          error={error('review.strictness')}
-        >
-          <select
-            className={`${input} max-w-40`}
-            value={form.strictness}
-            onChange={(e) => set('strictness')(e.target.value)}
-          >
-            {STRICTNESS.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
+        <FieldGroup title="Models" description="The Claude model each step of a test run uses.">
+          <datalist id="models">
+            {MODELS.map((m) => (
+              <option key={m} value={m} />
             ))}
-          </select>
-        </Field>
-        <Field
-          label="Inline comments per review"
-          hint="The rest are listed in the summary."
-          error={error('review.maxInline')}
+          </datalist>
+          <div className="grid gap-5 sm:grid-cols-2">
+            {STEPS.map((step) => (
+              <Field
+                key={step.key}
+                label={step.label}
+                hint={step.hint}
+                error={error(`models.${step.key}`)}
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    list="models"
+                    value={form[step.key]}
+                    onChange={(e) => set(step.key)(e.target.value)}
+                  />
+                )}
+              </Field>
+            ))}
+          </div>
+        </FieldGroup>
+
+        <FieldGroup
+          title="Usage cap"
+          description="Stops a run before it goes past this many model calls."
         >
-          <input
-            className={`${input} max-w-32`}
-            type="number"
-            min={1}
-            max={50}
-            value={form.maxInline}
-            onChange={(e) => set('maxInline')(e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Model calls per month"
-          hint="For code review in this repo. Leave empty for no limit."
-          error={error('review.monthlyCalls')}
+          <Field label="Model calls per run" error={error('usage.maxPerRun')}>
+            {(props) => (
+              <Input
+                {...props}
+                className="sm:max-w-40"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                value={form.maxPerRun}
+                onChange={(e) => set('maxPerRun')(e.target.value)}
+              />
+            )}
+          </Field>
+        </FieldGroup>
+
+        <FieldGroup
+          title="Where to test"
+          description="PRs are tested on their Vercel preview, or on the staging URL when there is none."
         >
-          <input
-            className={`${input} max-w-32`}
-            type="number"
-            min={1}
-            placeholder="no limit"
-            value={form.monthlyCalls}
-            onChange={(e) => set('monthlyCalls')(e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Ignore paths"
-          hint="One glob per line, e.g. docs/** or *.sql. Never reviewed."
-          error={error('review.ignorePaths')}
+          <Field label="Staging URL" hint="Optional." error={error('target.stagingUrl')}>
+            {(props) => (
+              <Input
+                {...props}
+                type="url"
+                placeholder="https://staging.example.com"
+                value={form.stagingUrl}
+                onChange={(e) => set('stagingUrl')(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Production URLs"
+            hint="One per line. The agent never runs full tests here; only qa.config.yaml can allow it."
+            error={error('target.productionUrls')}
+          >
+            {(props) => (
+              <Textarea
+                {...props}
+                className="font-mono text-xs"
+                value={form.productionUrls}
+                onChange={(e) => set('productionUrls')(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Smoke test pages"
+            hint="One path per line, opened in smoke mode."
+            error={error('smoke.pages')}
+          >
+            {(props) => (
+              <Textarea
+                {...props}
+                className="font-mono text-xs"
+                value={form.smokePages}
+                onChange={(e) => set('smokePages')(e.target.value)}
+              />
+            )}
+          </Field>
+        </FieldGroup>
+
+        <FieldGroup
+          title="Code review"
+          description={
+            <>
+              Reviews run on the <code>verdictqa-review</code> label or an{' '}
+              <code>@verdictqa review</code> comment. Add <code>.verdictqa/rules.md</code> to the
+              repository for team rules.
+            </>
+          }
         >
-          <textarea
-            className={`${input} h-20 py-2`}
-            value={form.ignorePaths}
-            onChange={(e) => set('ignorePaths')(e.target.value)}
-          />
-        </Field>
-      </Fieldset>
+          <SwitchField label="Review code in this repository">
+            {(props) => (
+              <Switch
+                {...props}
+                checked={form.reviewEnabled}
+                onCheckedChange={set('reviewEnabled')}
+              />
+            )}
+          </SwitchField>
+          <SwitchField label="Review new commits" hint="While the PR has the label.">
+            {(props) => (
+              <Switch
+                {...props}
+                checked={form.reviewOnPush}
+                onCheckedChange={set('reviewOnPush')}
+              />
+            )}
+          </SwitchField>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field
+              label="Strictness"
+              hint={STRICTNESS_HINT[form.strictness as keyof typeof STRICTNESS_HINT]}
+              error={error('review.strictness')}
+            >
+              {(props) => (
+                <Select value={form.strictness} onValueChange={set('strictness')}>
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STRICTNESS.map((level) => (
+                      <SelectItem key={level} value={level} className="capitalize">
+                        {level}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            <Field
+              label="Inline comments per review"
+              hint="The rest are listed in the summary."
+              error={error('review.maxInline')}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={50}
+                  value={form.maxInline}
+                  onChange={(e) => set('maxInline')(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              label="Model calls per month"
+              hint="For code review here. Empty means no limit."
+              error={error('review.monthlyCalls')}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  placeholder="No limit"
+                  value={form.monthlyCalls}
+                  onChange={(e) => set('monthlyCalls')(e.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+          <Field
+            label="Ignore paths"
+            hint="One glob per line, e.g. docs/** or *.sql. Never reviewed."
+            error={error('review.ignorePaths')}
+          >
+            {(props) => (
+              <Textarea
+                {...props}
+                className="font-mono text-xs"
+                value={form.ignorePaths}
+                onChange={(e) => set('ignorePaths')(e.target.value)}
+              />
+            )}
+          </Field>
+        </FieldGroup>
+      </Card>
 
       {(save.isError || reset.isError) && !(save.error instanceof ValidationError) && (
-        <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+        <ErrorMessage>
           Could not {save.isError ? 'save' : 'reset'}: {(save.error ?? reset.error)?.message}
-        </p>
+        </ErrorMessage>
       )}
       {Object.keys(errors).length > 0 && (
-        <p role="alert" className="text-sm text-destructive">
-          Some settings are not valid; see the fields above.
-        </p>
+        <ErrorMessage>Some settings are not valid. See the fields marked above.</ErrorMessage>
       )}
 
-      <div className="flex items-center gap-3">
+      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
         <Button type="submit" disabled={save.isPending}>
-          Save
+          {save.isPending ? 'Saving…' : 'Save settings'}
         </Button>
         {source === 'repo' && (
           <Button
@@ -384,50 +441,15 @@ function SettingsForm({ repo }: { repo: string }) {
           </Button>
         )}
         {save.isSuccess && (
-          <span role="status" className="text-sm text-muted-foreground">
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+          >
+            <CheckCircle2 className="size-4 text-status-good" aria-hidden />
             Saved. The next run uses these settings.
           </span>
         )}
       </div>
     </form>
-  );
-}
-
-function Fieldset({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <fieldset className="space-y-4">
-      <legend className="mb-1 font-semibold">{title}</legend>
-      {hint && <p className="-mt-3 text-sm text-muted-foreground">{hint}</p>}
-      {children}
-    </fieldset>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  error,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  error?: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className="block space-y-1.5">
-      <span className="text-sm font-medium">{label}</span>
-      {hint && <span className="ml-2 text-xs text-muted-foreground">{hint}</span>}
-      {children}
-      {error && <span className="block text-sm text-destructive">{error}</span>}
-    </label>
   );
 }

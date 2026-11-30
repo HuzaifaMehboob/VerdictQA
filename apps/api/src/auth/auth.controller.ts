@@ -104,7 +104,7 @@ export class AuthController {
     reply
       .clearCookie(STATE_COOKIE, cookieOptions(dashboard, 0))
       .setCookie(SESSION_COOKIE, sessionToken, cookieOptions(dashboard, SESSION_MAX_AGE_SECONDS))
-      .redirect(`${dashboard.webUrl}/repos`, 302);
+      .redirect(`${dashboard.webUrl}/overview`, 302);
   }
 
   @Post('logout')
