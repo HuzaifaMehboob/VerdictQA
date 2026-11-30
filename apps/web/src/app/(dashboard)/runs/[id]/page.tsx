@@ -21,7 +21,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { getRun, rerun, type RunDetail, type RunResult } from '@/lib/api';
-import { formatCost, formatDate, formatNumber } from '@/lib/format';
+import { useCredits } from '@/lib/credits';
+import { formatDate, formatNumber } from '@/lib/format';
 import { useDark } from '@/lib/use-dark';
 
 /**
@@ -36,6 +37,7 @@ export default function RunPage() {
     refetchInterval: (query) => (query.state.data?.status === 'running' ? 5000 : false),
   });
   const again = useMutation({ mutationFn: () => rerun(id) });
+  const credits = useCredits();
   const data = run.data;
 
   return (
@@ -114,7 +116,7 @@ export default function RunPage() {
             <Summary label="Tokens">
               {data.usage?.tokens == null ? '–' : formatNumber(data.usage.tokens)}
             </Summary>
-            <Summary label="Estimated cost">{formatCost(data.usage?.costUsd)}</Summary>
+            <Summary label="Credits used">{credits.format(data.usage?.costUsd)}</Summary>
           </dl>
 
           <section className="grid gap-3" aria-labelledby="criteria-h">
@@ -224,8 +226,9 @@ function TestCode({ code }: { code: string }) {
   );
 }
 
-/** Model calls, tokens and cost for each step (parse, plan, repair, …) and in total. */
+/** Model calls, tokens and credits for each step (parse, plan, repair, …) and in total. */
 function Usage({ run }: { run: RunDetail }) {
+  const credits = useCredits();
   const steps = Object.entries(run.usageByStep ?? {});
   if (!run.usage && steps.length === 0) return null;
   return (
@@ -240,7 +243,7 @@ function Usage({ run }: { run: RunDetail }) {
               <TableHead className="pl-5">Step</TableHead>
               <TableHead className="text-right">Model calls</TableHead>
               <TableHead className="text-right">Tokens</TableHead>
-              <TableHead className="pr-5 text-right">Cost</TableHead>
+              <TableHead className="pr-5 text-right">Credits</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -252,7 +255,7 @@ function Usage({ run }: { run: RunDetail }) {
                   {formatNumber(usage.tokens)}
                 </TableCell>
                 <TableCell className="pr-5 text-right tabular-nums">
-                  {formatCost(usage.costUsd)}
+                  {credits.format(usage.costUsd)}
                 </TableCell>
               </TableRow>
             ))}
@@ -264,7 +267,7 @@ function Usage({ run }: { run: RunDetail }) {
                   {run.usage.tokens == null ? '–' : formatNumber(run.usage.tokens)}
                 </TableCell>
                 <TableCell className="pr-5 text-right tabular-nums">
-                  {formatCost(run.usage.costUsd)}
+                  {credits.format(run.usage.costUsd)}
                 </TableCell>
               </TableRow>
             )}

@@ -20,6 +20,11 @@ export const configSchema = z
   .object({
     models: modelsSchema,
     usage: usageSchema,
+    /** How usage is shown in the dashboard: 1 credit = `valueUsd` of model usage at list price. */
+    credits: z
+      .object({ valueUsd: z.number().positive('must be more than 0') })
+      .strict()
+      .default({ valueUsd: 0.1 }),
     target: z
       .object({
         stagingUrl: z.url({ protocol: /^https?$/ }).optional(),

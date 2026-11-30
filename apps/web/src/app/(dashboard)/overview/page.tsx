@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   Activity,
   ArrowRight,
-  CircleDollarSign,
+  Coins,
   Cpu,
   FlaskConical,
   GitPullRequest,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ActivityChart, CostChart, LegendItem } from '@/components/charts';
+import { ActivityChart, CreditsChart, LegendItem } from '@/components/charts';
 import { EmptyState, ErrorMessage, PageBody, PageHeader } from '@/components/page';
 import { STATUS, StatusBadge } from '@/components/run-status';
 import { StatCard, StatCardSkeleton } from '@/components/stat-card';
@@ -28,13 +28,8 @@ import {
 import { Segmented } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getOverview, type Overview } from '@/lib/api';
-import {
-  formatCompact,
-  formatCost,
-  formatNumber,
-  formatRelative,
-  percentChange,
-} from '@/lib/format';
+import { useCredits } from '@/lib/credits';
+import { formatCompact, formatNumber, formatRelative, percentChange } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const RANGES = [
@@ -44,6 +39,8 @@ const RANGES = [
 ] as const;
 
 type Range = (typeof RANGES)[number]['value'];
+
+const formatUsd = (usd: number) => `$${usd.toFixed(2)}`;
 
 /** The landing page: what VerdictQA did in the chosen period, at a glance. */
 export default function OverviewPage() {
@@ -56,6 +53,7 @@ export default function OverviewPage() {
     refetchInterval: 30_000,
   });
   const data = overview.data;
+  const credits = useCredits();
 
   return (
     <PageBody>
@@ -99,14 +97,17 @@ export default function OverviewPage() {
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="min-w-0 xl:col-span-2">
           <CardHeader>
-            <CardTitle>Model spend</CardTitle>
+            <CardTitle>Credits used</CardTitle>
             <CardDescription>
-              Estimated at list price per day. On a Claude subscription it uses your plan, not
-              money.
+              Per day. 1 credit is {formatUsd(credits.creditValueUsd)} of model usage at list price.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {data ? <CostChart daily={data.daily} /> : <Skeleton className="h-64" />}
+            {data ? (
+              <CreditsChart daily={data.daily} format={credits.format} />
+            ) : (
+              <Skeleton className="h-64" />
+            )}
           </CardContent>
         </Card>
         <FindingsCard data={data} />
@@ -118,6 +119,7 @@ export default function OverviewPage() {
 }
 
 function StatCards({ data }: { data: Overview }) {
+  const credits = useCredits();
   const { current: now, previous: before, days } = data;
   return (
     <>
@@ -146,14 +148,14 @@ function StatCards({ data }: { data: Overview }) {
         footnote={`${formatNumber(now.calls)} model calls`}
       />
       <StatCard
-        label="Estimated spend"
-        icon={CircleDollarSign}
-        value={formatCost(now.costUsd)}
+        label="Credits used"
+        icon={Coins}
+        value={credits.format(now.costUsd)}
         change={percentChange(now.costUsd, before.costUsd)}
         days={days}
         footnote={
           now.prsTested + now.prsReviewed > 0
-            ? `${formatCost(now.costUsd / (now.runs + now.reviews || 1))} per run or review`
+            ? `${credits.format(now.costUsd / (now.runs + now.reviews || 1))} credits per run or review`
             : 'No runs or reviews yet'
         }
       />

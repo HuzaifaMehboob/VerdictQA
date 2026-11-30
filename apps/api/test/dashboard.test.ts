@@ -53,7 +53,7 @@ describe('dashboard API', () => {
   });
 
   describe('protection', () => {
-    it.each(['/auth/me', '/repos', '/overview'])(
+    it.each(['/auth/me', '/repos', '/overview', '/meta'])(
       '%s answers 401 without a session',
       async (url) => {
         await start();
@@ -118,6 +118,14 @@ describe('dashboard API', () => {
       expect(
         (await app.inject({ method: 'GET', url: '/auth/me', headers: { cookie } })).statusCode,
       ).toBe(401);
+    });
+  });
+
+  describe('meta', () => {
+    it('tells the dashboard what one credit is worth', async () => {
+      await start();
+      const response = await app.inject({ method: 'GET', url: '/meta', headers: { cookie } });
+      expect(response.json()).toEqual({ creditValueUsd: testConfig.credits.valueUsd });
     });
   });
 

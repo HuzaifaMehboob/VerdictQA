@@ -13,6 +13,7 @@ import { GitHubUserApi } from './github/user-api';
 import { GithubWebhooksController } from './github/webhooks.controller';
 import { HealthController } from './health.controller';
 import { MaskingLogger } from './masking-logger';
+import { MetaController } from './meta.controller';
 import { OverviewController } from './overview.controller';
 import { DB, RepoAccess } from './auth/repo-access';
 import { ReposController } from './repos.controller';
@@ -32,6 +33,7 @@ export class AppModule {
         GithubWebhooksController,
         ArtifactsController,
         AuthController,
+        MetaController,
         OverviewController,
         ReposController,
         RunsController,

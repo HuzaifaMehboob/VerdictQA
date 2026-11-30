@@ -34,7 +34,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { getRepos, getRuns } from '@/lib/api';
-import { formatCost, formatDate } from '@/lib/format';
+import { useCredits } from '@/lib/credits';
+import { formatDate } from '@/lib/format';
 
 const ANY = 'any';
 const RESULTS = [
@@ -78,6 +79,7 @@ function Runs() {
     router.replace(`${pathname}?${next}`);
   };
 
+  const credits = useCredits();
   const repos = useQuery({ queryKey: ['repos'], queryFn: getRepos });
   const runs = useQuery({
     queryKey: ['runs', filters],
@@ -151,7 +153,7 @@ function Runs() {
               <TableHead className="hidden lg:table-cell">Repository</TableHead>
               <TableHead className="hidden sm:table-cell">PR</TableHead>
               <TableHead className="text-right">Passed</TableHead>
-              <TableHead className="hidden text-right md:table-cell">Cost</TableHead>
+              <TableHead className="hidden text-right md:table-cell">Credits</TableHead>
               <TableHead className="hidden pr-4 md:table-cell">Started</TableHead>
             </TableRow>
           </TableHeader>
@@ -205,7 +207,7 @@ function Runs() {
                   {run.total == null ? '–' : `${run.passed}/${run.total}`}
                 </TableCell>
                 <TableCell className="hidden text-right tabular-nums md:table-cell">
-                  {formatCost(run.usage?.costUsd)}
+                  {credits.format(run.usage?.costUsd)}
                 </TableCell>
                 <TableCell className="hidden pr-4 text-muted-foreground md:table-cell">
                   {formatDate(run.startedAt)}
