@@ -9,6 +9,7 @@ import { runPaths, runPlaywright, type RunPlaywrightOptions } from './runner';
 import { extractTestSource, replaceTestSource } from './spec';
 import { criterionTag, type CriterionRef } from './tags';
 import { triageFailure, TriageError } from './triage';
+import { cachedTriage, failureKey, saveTriage } from './triage-cache';
 import { UsageLimitError } from './usage';
 
 export interface TriageOptions {
@@ -76,21 +77,30 @@ async function triageOne(
   const source = await readFile(spec, 'utf8');
   const meta = await readSpecMeta(spec);
   const screenshot = result.screenshots.map(abs).findLast((file) => existsSync(file));
+  const tag = criterionTag(ref);
+  const criterionText = meta?.criteria.find((c) => c.id === ref.criterionId)?.text ?? result.title;
+  const testCode = extractTestSource(source, ref) ?? '(test source not found)';
+  const errorDetails = result.errorContext
+    ? await readErrorDetails(abs(result.errorContext))
+    : (result.error ?? '');
+
+  // The same failure as an earlier run: reuse its verdict, no model call.
+  const key = failureKey({ testCode, criterion: criterionText, error: errorDetails });
+  const cached = await cachedTriage(spec, ref.criterionId, key);
+  if (cached) {
+    log(`${tag} triage: ${cached.verdict} (same failure as an earlier run, no model call)`);
+    return withTriage(result, cached);
+  }
 
   let answer;
   try {
     answer = await triageFailure(
       {
         ticket: { key: ref.ticketKey, title: meta?.title ?? ref.ticketKey },
-        criterion: {
-          id: ref.criterionId,
-          text: meta?.criteria.find((c) => c.id === ref.criterionId)?.text ?? result.title,
-        },
+        criterion: { id: ref.criterionId, text: criterionText },
         baseUrl: options.baseUrl,
-        testCode: extractTestSource(source, ref) ?? '(test source not found)',
-        errorDetails: result.errorContext
-          ? await readErrorDetails(abs(result.errorContext))
-          : (result.error ?? ''),
+        testCode,
+        errorDetails,
         screenshot,
       },
       { ask: options.ask, model: options.model },
@@ -100,14 +110,15 @@ async function triageOne(
     return withTriage(result, { verdict: 'unknown', reason: error.message });
   }
 
-  const tag = criterionTag(ref);
   log(`${tag} triage: ${answer.verdict} — ${answer.reason}`);
   if (answer.verdict === 'real_bug' || !answer.fixedTest) {
-    return withTriage(result, {
+    const triage: Triage = {
       verdict: answer.verdict,
       reason: answer.reason,
       ...(answer.verdict === 'broken_test' && { repaired: false }),
-    });
+    };
+    await saveTriage(spec, ref.criterionId, key, triage);
+    return withTriage(result, triage);
   }
 
   await writeFile(spec, await replaceTestSource(source, ref, answer.fixedTest, spec), 'utf8');
@@ -132,7 +143,9 @@ async function triageOne(
   }
   await writeFile(spec, source, 'utf8');
   log(`${tag} could not be repaired: the fixed test still fails, so the original was kept`);
-  return withTriage(result, { verdict: 'broken_test', reason: answer.reason, repaired: false });
+  const triage: Triage = { verdict: 'broken_test', reason: answer.reason, repaired: false };
+  await saveTriage(spec, ref.criterionId, key, triage);
+  return withTriage(result, triage);
 }
 
 function withTriage(result: CriterionResult, triage: Triage): CriterionResult {

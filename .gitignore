@@ -19,6 +19,8 @@ playwright-report/
 
 # qa run output
 /runs/
+# triage verdicts cached per deployment, next to the generated specs
+tests/qa/*.triage.json
 
 # GitHub App private keys
 *.pem
