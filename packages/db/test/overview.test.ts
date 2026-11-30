@@ -30,7 +30,12 @@ describe('overview', () => {
       });
       return id;
     });
-  const doneReview = (iso: string, repo: string, pr: number, trigger: 'label' | 'closed' = 'label') =>
+  const doneReview = (
+    iso: string,
+    repo: string,
+    pr: number,
+    trigger: 'label' | 'closed' = 'label',
+  ) =>
     at(iso, () => {
       reviews.add({ repo, pr, installationId: 7, trigger });
       const next = reviews.takeNext()!;
