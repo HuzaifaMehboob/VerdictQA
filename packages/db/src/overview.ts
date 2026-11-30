@@ -150,15 +150,13 @@ export function overview(
     totals.calls += review.usageCalls ?? 0;
     totals.tokens += review.usageTokens ?? 0;
     totals.costUsd += review.usageCostUsd ?? 0;
+    // Spend counts on its day whatever the outcome, so the chart adds up to the total.
+    const day = period === 'current' ? dayIndex.get(review.createdAt.slice(0, 10)) : undefined;
+    if (day !== undefined) result.daily[day]!.costUsd += review.usageCostUsd ?? 0;
     if (review.trigger === 'closed' || review.status !== 'done') continue;
     totals.reviews++;
     reviewed[period].add(`${repo}#${review.pr}`);
-    if (period !== 'current') continue;
-    const day = dayIndex.get(review.createdAt.slice(0, 10));
-    if (day !== undefined) {
-      result.daily[day]!.reviews++;
-      result.daily[day]!.costUsd += review.usageCostUsd ?? 0;
-    }
+    if (day !== undefined) result.daily[day]!.reviews++;
   }
 
   for (const finding of findingRows) {

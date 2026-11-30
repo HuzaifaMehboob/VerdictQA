@@ -103,6 +103,20 @@ describe('overview', () => {
     expect(daily.find((day) => day.date === '2026-11-28')).toMatchObject({ runs: 0, reviews: 1 });
   });
 
+  it("puts every review's spend on its day, so the chart adds up to the total", () => {
+    finishedRun('2026-11-30T09:00:00Z', 'acme/shop', 8, true);
+    doneReview('2026-11-29T09:00:00Z', 'acme/shop', 8);
+    const failed = doneReview('2026-11-28T09:00:00Z', 'acme/shop', 9);
+    db.update(schema.reviews).set({ status: 'failed' }).where(eq(schema.reviews.id, failed)).run();
+
+    const { daily, current } = overview(db, { repos: ['acme/shop'], days: 7, now: NOW });
+
+    const charted = daily.reduce((sum, d) => sum + d.costUsd, 0);
+    expect(charted).toBeCloseTo(current.costUsd);
+    expect(daily.find((d) => d.date === '2026-11-28')).toMatchObject({ reviews: 0 });
+    expect(current.reviews).toBe(1);
+  });
+
   it('lists the latest runs and reviews together, newest first', () => {
     finishedRun('2026-11-29T09:00:00Z', 'acme/shop', 8, false);
     doneReview('2026-11-30T09:00:00Z', 'acme/shop', 9);
