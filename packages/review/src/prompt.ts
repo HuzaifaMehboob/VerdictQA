@@ -90,7 +90,7 @@ export function reviewPrompt({
 Description:
 ${about}
 
-Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}. Each kept or added line shows its line number in the new version; "-" lines were removed.
+Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}. Each line starts with "+" (added), " " (kept) or "-" (removed); added and kept lines then show their line number in the new version, then "|" and the code.
 
 ${diff}
 

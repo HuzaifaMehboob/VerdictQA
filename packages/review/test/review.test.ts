@@ -111,12 +111,12 @@ describe('parseDiff', () => {
   it('numbers each line for the model', () => {
     expect(byPath['src/cart.js']!.numbered.split('\n')).toEqual([
       '@@ -10,4 +10,5 @@ export function total(items) {',
-      '     10 | const sum = items.reduce((a, i) => a + i.price, 0);',
-      '-       |   return sum;',
-      '+    11 |   const tax = sum * 0.2;',
-      '+    12 |   return sum + tax;',
-      '     13 | }',
-      '     14 | ',
+      ' 10|const sum = items.reduce((a, i) => a + i.price, 0);',
+      '-|  return sum;',
+      '+11|  const tax = sum * 0.2;',
+      '+12|  return sum + tax;',
+      ' 13|}',
+      ' 14|',
     ]);
   });
 });
@@ -333,7 +333,7 @@ describe('reviewDiff', () => {
       tools: ['Read', 'Grep', 'Glob'],
       cwd: '/work/repo',
     });
-    expect(request.prompt).toContain('+    12 |   return sum + tax;');
+    expect(request.prompt).toContain('+12|  return sum + tax;');
     expect(request.prompt).not.toContain('package-lock.json');
     expect(result).toMatchObject({ summary: 'Adds tax.', general: [], confidence: 3 });
     expect(result.inline).toHaveLength(1);
