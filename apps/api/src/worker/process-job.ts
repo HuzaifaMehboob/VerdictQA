@@ -106,6 +106,8 @@ export async function processJob(
     models: config.models,
     baseUrl: target.url,
     testsDir,
+    // The tests folder is new for every job, so triage verdicts are cached next to the artifacts.
+    triageCacheDir: path.join(path.dirname(deps.artifactsDir), 'triage', ...job.repo.split('/')),
     root: deps.root,
     runsDir: deps.artifactsDir,
     headers: deps.headers,

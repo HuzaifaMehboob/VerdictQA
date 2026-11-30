@@ -9,7 +9,7 @@ import { runPaths, runPlaywright, type RunPlaywrightOptions } from './runner';
 import { extractTestSource, replaceTestSource } from './spec';
 import { criterionTag, type CriterionRef } from './tags';
 import { triageFailure, TriageError } from './triage';
-import { cachedTriage, failureKey, saveTriage } from './triage-cache';
+import { cachedTriage, failureKey, saveTriage, triageCachePath } from './triage-cache';
 import { UsageLimitError } from './usage';
 
 export interface TriageOptions {
@@ -22,6 +22,8 @@ export interface TriageOptions {
   testsDir: string;
   /** The run's folder; reruns go in `<runDir>/repairs/<KEY>-<ID>/`. */
   runDir: string;
+  /** Where triage verdicts are cached; defaults to next to each spec. */
+  triageCacheDir?: string;
   /** Injected for tests. */
   runPlaywright?: (options: RunPlaywrightOptions) => Promise<unknown>;
   log?: (line: string) => void;
@@ -86,7 +88,8 @@ async function triageOne(
 
   // The same failure as an earlier run: reuse its verdict, no model call.
   const key = failureKey({ testCode, criterion: criterionText, error: errorDetails });
-  const cached = await cachedTriage(spec, ref.criterionId, key);
+  const cacheFile = triageCachePath(spec, options.triageCacheDir);
+  const cached = await cachedTriage(cacheFile, ref.criterionId, key);
   if (cached) {
     log(`${tag} triage: ${cached.verdict} (same failure as an earlier run, no model call)`);
     return withTriage(result, cached);
@@ -117,7 +120,7 @@ async function triageOne(
       reason: answer.reason,
       ...(answer.verdict === 'broken_test' && { repaired: false }),
     };
-    await saveTriage(spec, ref.criterionId, key, triage);
+    await saveTriage(cacheFile, ref.criterionId, key, triage);
     return withTriage(result, triage);
   }
 
@@ -144,7 +147,7 @@ async function triageOne(
   await writeFile(spec, source, 'utf8');
   log(`${tag} could not be repaired: the fixed test still fails, so the original was kept`);
   const triage: Triage = { verdict: 'broken_test', reason: answer.reason, repaired: false };
-  await saveTriage(spec, ref.criterionId, key, triage);
+  await saveTriage(cacheFile, ref.criterionId, key, triage);
   return withTriage(result, triage);
 }
 

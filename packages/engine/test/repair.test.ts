@@ -216,6 +216,21 @@ describe('triageFailures', () => {
     expect(existsSync(path.join(root, 'tests', 'qa', 'PD-2.triage.json'))).toBe(true);
   });
 
+  it('keeps the cache in triageCacheDir when every run gets a new spec folder (the worker)', async () => {
+    const ask = answer({ verdict: 'real_bug', reason: 'Still listed.' });
+    const cacheDir = path.join(root, 'data', 'triage', 'acme', 'shop');
+    const freshRun = (n: number) => {
+      const testsDir = path.join(root, 'runs', 'jobs', String(n), 'tests', 'qa');
+      mkdirSync(testsDir, { recursive: true });
+      writeFileSync(path.join(testsDir, 'PD-2.spec.ts'), SPEC);
+      return { ...options, ask, testsDir, triageCacheDir: cacheDir };
+    };
+    await triageFailures([failure], freshRun(1));
+    await triageFailures([failure], freshRun(2));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(existsSync(path.join(cacheDir, 'PD-2.triage.json'))).toBe(true);
+  });
+
   it('triages again when the test or the error changes', async () => {
     const ask = answer({ verdict: 'real_bug', reason: 'Still listed.' });
     await triageFailures([failure], { ...options, ask });

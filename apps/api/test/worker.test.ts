@@ -250,6 +250,10 @@ describe('workOnce', () => {
     expect(options.models.plan).toBe('claude-sonnet-5-5');
     expect(options.baseUrl).toBe('https://staging.example.com');
     expect(options.usage!.report().maxCalls).toBe(7);
+    // The job's tests folder is new each time; triage verdicts must outlive it.
+    expect(options.triageCacheDir).toBe(
+      path.join(root, 'data', 'triage', 'HuzaifaMehboob', 'VerdictQA'),
+    );
   });
 
   it('posts the summary on the Jira ticket after the PR comment', async () => {
