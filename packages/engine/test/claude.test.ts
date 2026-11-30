@@ -17,6 +17,7 @@ const success = (text: string) =>
   stream({
     result: text,
     total_cost_usd: 0.0012,
+    num_turns: 3,
     usage: {
       input_tokens: 10,
       output_tokens: 5,
@@ -44,6 +45,7 @@ describe('askClaude', () => {
       model: 'claude-haiku-5-5',
       costUsd: 0.0012,
       tokens: { input: 10, output: 5, cacheRead: 100, cacheCreation: 20 },
+      turns: 3,
     });
 
     const [command, args, options] = run.mock.calls[0]!;

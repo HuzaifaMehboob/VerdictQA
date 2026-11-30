@@ -12,7 +12,13 @@ import {
   type CriterionCoverage,
   type Strictness,
 } from './findings';
-import { chunkFiles, gateFiles, type SkippedFile } from './gate';
+import {
+  chunkFiles,
+  dropClassNameHunks,
+  gateFiles,
+  prioritizeFiles,
+  type SkippedFile,
+} from './gate';
 import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
 import { verifyFindings } from './verify';
 
@@ -107,8 +113,13 @@ export async function reviewDiff({
     (file) => previous.fileHashes?.[file.path] === hashes.get(file.path),
   );
   const changed = gated.files.filter((file) => !unchanged.includes(file));
+  // Hashes stay on the whole diff; only the prompt leaves out className-only hunks.
+  const styled = dropClassNameHunks(changed);
 
-  const { chunks: allChunks, skipped: tooLarge } = chunkFiles(changed, maxChunkChars);
+  const { chunks: allChunks, skipped: tooLarge } = chunkFiles(
+    prioritizeFiles(styled.files, title),
+    maxChunkChars,
+  );
   // Keep a call for the verifier only when the budget leaves one for the review too.
   const reviewCalls = Math.max(1, maxCalls - (verifyModel && maxCalls >= 2 ? 1 : 0));
   const chunks = allChunks.slice(0, reviewCalls);
@@ -116,7 +127,7 @@ export async function reviewDiff({
     .slice(reviewCalls)
     .flat()
     .map((file) => ({ path: file.path, reason: "over this review's call budget" }));
-  const skipped = [...gated.skipped, ...tooLarge, ...overBudget];
+  const skipped = [...gated.skipped, ...styled.skipped, ...tooLarge, ...overBudget];
   const reviewed = chunks.flat();
   log(
     `review: ${reviewed.length} file(s) in ${chunks.length} part(s), ${unchanged.length} unchanged, ${skipped.length} skipped`,
@@ -184,7 +195,9 @@ export async function reviewDiff({
     files: reviewed,
     unchanged: unchanged.map((file) => file.path),
     skipped,
-    summary: summaries.join('\n\n'),
+    // One sentence per part reads as a list, not as several overlapping summaries.
+    summary:
+      summaries.length > 1 ? summaries.map((line) => `- ${line}`).join('\n') : (summaries[0] ?? ''),
     ...(confidences.length > 0 && { confidence: Math.min(...confidences) }),
     ...placeFindings(fresh, reviewed, maxInline, strictness),
     rejected: verified.rejected.length,

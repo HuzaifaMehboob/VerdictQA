@@ -90,12 +90,16 @@ export function reviewPrompt({
 Description:
 ${about}
 
-Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}. Each kept or added line shows its line number in the new version; "-" lines were removed.
+Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}. Each line starts with "+" (added), " " (kept) or "-" (removed); added and kept lines then show their line number in the new version, then "|" and the code.
 
 ${diff}
 
 ${criteriaBlock}${rulesSection(rules)}Reply with only this JSON object:
-{"summary": "<1-3 sentences: what the change does and its main risk, or that you found no problems>",
+{"summary": "${
+    parts > 1
+      ? "<one sentence on the files in this part only: what they change and the main problem, or that you found none. Don't mention other parts or files you were not shown>"
+      : '<1-3 sentences: what the change does and its main risk, or that you found no problems>'
+  }",
  "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
  "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]${criteriaField}}
 

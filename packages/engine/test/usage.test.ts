@@ -9,6 +9,7 @@ const answer = (text: string, costUsd = 0.01): ClaudeAnswer => ({
   durationMs: 100,
   costUsd,
   tokens: { input: 10, output: 20, cacheRead: 300, cacheCreation: 70 },
+  turns: 2,
 });
 
 describe('UsageMeter', () => {
@@ -30,6 +31,29 @@ describe('UsageMeter', () => {
     expect(formatUsage(report)).toBe(
       'Usage: 4 of 10 model calls (parse 1, plan 2, other 1) · 1.6k tokens · ~$0.04 list price',
     );
+  });
+
+  it('keeps a breakdown of every call, in order', async () => {
+    const meter = new UsageMeter(10);
+    const ask = meter.wrap(async () => answer('ok'));
+    await ask({ model: 'm', prompt: 'p', step: 'review', label: 'review part 1' });
+    await ask({ model: 'm', prompt: 'p' });
+
+    expect(meter.report().calls).toEqual([
+      {
+        step: 'review',
+        label: 'review part 1',
+        model: 'm',
+        durationMs: 100,
+        input: 10,
+        output: 20,
+        cacheRead: 300,
+        cacheCreation: 70,
+        turns: 2,
+        costUsd: 0.01,
+      },
+      expect.not.objectContaining({ label: expect.anything() }),
+    ]);
   });
 
   it('stops before going past usage.maxPerRun calls, with a clear message', async () => {

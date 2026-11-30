@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   chunkFiles,
   diffHash,
+  dropClassNameHunks,
   dropPosted,
   gateFiles,
   inlineCommentBody,
@@ -12,6 +13,7 @@ import {
   parseDiff,
   parseReviewAnswer,
   placeFindings,
+  prioritizeFiles,
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
@@ -110,12 +112,82 @@ describe('parseDiff', () => {
   it('numbers each line for the model', () => {
     expect(byPath['src/cart.js']!.numbered.split('\n')).toEqual([
       '@@ -10,4 +10,5 @@ export function total(items) {',
-      '     10 | const sum = items.reduce((a, i) => a + i.price, 0);',
-      '-       |   return sum;',
-      '+    11 |   const tax = sum * 0.2;',
-      '+    12 |   return sum + tax;',
-      '     13 | }',
-      '     14 | ',
+      ' 10|const sum = items.reduce((a, i) => a + i.price, 0);',
+      '-|  return sum;',
+      '+11|  const tax = sum * 0.2;',
+      '+12|  return sum + tax;',
+      ' 13|}',
+      ' 14|',
+    ]);
+  });
+});
+
+describe('dropClassNameHunks', () => {
+  const STYLED = [
+    'diff --git a/src/card.tsx b/src/card.tsx',
+    '--- a/src/card.tsx',
+    '+++ b/src/card.tsx',
+    '@@ -4,3 +4,3 @@ export function Card() {',
+    '   return (',
+    '-    <div className="p-2 border">',
+    '+    <div className={`p-4 ${tone}`}>',
+    '       <Title />',
+    '@@ -20,2 +20,2 @@ export function Card() {',
+    '-  const open = false;',
+    '+  const open = true;',
+    '   return open;',
+    'diff --git a/src/badge.tsx b/src/badge.tsx',
+    '--- a/src/badge.tsx',
+    '+++ b/src/badge.tsx',
+    '@@ -1,1 +1,1 @@',
+    "-export const Badge = () => <span class='a'>x</span>;",
+    '+export const Badge = () => <span className={cn("b", big)}>x</span>;',
+    '',
+  ].join('\n');
+
+  it('keeps only hunks with a real change, and skips files left with none', () => {
+    const { files, skipped } = dropClassNameHunks(parseDiff(STYLED));
+    expect(files.map((f) => f.path)).toEqual(['src/card.tsx']);
+    expect(files[0]!.numbered).not.toContain('className');
+    expect(files[0]!.numbered).toContain('+20|  const open = true;');
+    expect(skipped).toEqual([{ path: 'src/badge.tsx', reason: 'only className changes' }]);
+  });
+
+  it('keeps a hunk that changes code next to a className', () => {
+    const diff = STYLED.replace('<div className={`p-4 ${tone}`}>', '<section className="p-4">');
+    expect(dropClassNameHunks(parseDiff(diff)).files[0]!.numbered).toContain('<section');
+  });
+
+  it('leaves files without className changes as they are', () => {
+    const files = gateFiles(parseDiff(DIFF)).files;
+    expect(dropClassNameHunks(files).files).toEqual(files);
+  });
+});
+
+describe('prioritizeFiles', () => {
+  it('puts files named in the title first and tests, assets and data last', () => {
+    const paths = [
+      'components/admin/coaching/coach-editor.tsx',
+      'e2e/forms.spec.ts',
+      'components/admin/settings/ai-assistants-section.tsx',
+      'public/brand/playdezk-mark.svg',
+      'lib/api/client.ts',
+      'messages/en.json',
+      'lib/api/ai-assistants.ts',
+      'tests/service-worker.test.mjs',
+    ];
+    const files = paths.map((path) => ({ ...parseDiff(DIFF)[0]!, path }));
+    expect(
+      prioritizeFiles(files, 'feat(admin): AI assistants card in Settings').map((f) => f.path),
+    ).toEqual([
+      'components/admin/settings/ai-assistants-section.tsx',
+      'lib/api/ai-assistants.ts',
+      'components/admin/coaching/coach-editor.tsx',
+      'lib/api/client.ts',
+      'e2e/forms.spec.ts',
+      'public/brand/playdezk-mark.svg',
+      'messages/en.json',
+      'tests/service-worker.test.mjs',
     ]);
   });
 });
@@ -304,7 +376,7 @@ describe('reviewDiff', () => {
       tools: ['Read', 'Grep', 'Glob'],
       cwd: '/work/repo',
     });
-    expect(request.prompt).toContain('+    12 |   return sum + tax;');
+    expect(request.prompt).toContain('+12|  return sum + tax;');
     expect(request.prompt).not.toContain('package-lock.json');
     expect(result).toMatchObject({ summary: 'Adds tax.', general: [], confidence: 3 });
     expect(result.inline).toHaveLength(1);
@@ -333,6 +405,22 @@ describe('reviewDiff', () => {
     expect(ask.mock.calls[1]![0].prompt).toContain('1. [P1] src/cart.js:11: Wrong');
     expect(result.inline.map((f) => f.line)).toEqual([12]);
     expect(result.rejected).toBe(1);
+  });
+
+  it('makes no call for a PR that only changes className values', async () => {
+    const ask = vi.fn(async () => answer([]));
+    const diff = [
+      'diff --git a/src/badge.tsx b/src/badge.tsx',
+      '--- a/src/badge.tsx',
+      '+++ b/src/badge.tsx',
+      '@@ -1,1 +1,1 @@',
+      '-export const Badge = () => <span className="a">x</span>;',
+      '+export const Badge = () => <span className="b">x</span>;',
+      '',
+    ].join('\n');
+    const result = await reviewDiff({ diff, title: 't', ask, model: 'm', repoDir: '.' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(result.skipped).toEqual([{ path: 'src/badge.tsx', reason: 'only className changes' }]);
   });
 
   it('skips the verifier call when there is nothing to verify', async () => {
@@ -406,6 +494,25 @@ describe('reviewDiff', () => {
     ).toHaveLength(2);
     // Files never reviewed get no hash, so the next review still covers them.
     expect(Object.keys(result.fileHashes)).toEqual(['src/cart.js']);
+  });
+
+  it('lists one line per part when the review needed several calls', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(JSON.stringify({ summary: 'Part one.', confidence: 4, findings: [] }))
+      .mockResolvedValueOnce(JSON.stringify({ summary: 'Part two.', confidence: 3, findings: [] }));
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      maxCalls: 2,
+      maxChunkChars: Math.max(...files.map((f) => f.numbered.length)),
+    });
+    expect(result.summary).toBe('- Part one.\n- Part two.');
+    expect(ask.mock.calls[0]![0].prompt).toContain('one sentence on the files in this part only');
   });
 
   it('retries once on an invalid answer', async () => {

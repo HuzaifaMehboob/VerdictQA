@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -195,6 +195,69 @@ describe('triageFailures', () => {
       triage: { verdict: 'broken_test', repaired: false },
     });
     expect(readFileSync(spec, 'utf8')).toBe(SPEC);
+  });
+
+  it('reuses the verdict for the same failure on a re-run, with no model call', async () => {
+    const ask = answer({ verdict: 'real_bug', reason: 'The item is still listed.' });
+    await triageFailures([{ ...failure, error: `${failure.error} after 4980ms` }], {
+      ...options,
+      ask,
+    });
+    // Same test and error; only a timing differs.
+    const {
+      results: [result],
+    } = await triageFailures([{ ...failure, error: `${failure.error} after 5012ms` }], {
+      ...options,
+      ask,
+    });
+
+    expect(result!.triage).toEqual({ verdict: 'real_bug', reason: 'The item is still listed.' });
+    expect(ask).toHaveBeenCalledOnce();
+    expect(existsSync(path.join(root, 'tests', 'qa', 'PD-2.triage.json'))).toBe(true);
+  });
+
+  it('keeps the cache in triageCacheDir when every run gets a new spec folder (the worker)', async () => {
+    const ask = answer({ verdict: 'real_bug', reason: 'Still listed.' });
+    const cacheDir = path.join(root, 'data', 'triage', 'acme', 'shop');
+    const freshRun = (n: number) => {
+      const testsDir = path.join(root, 'runs', 'jobs', String(n), 'tests', 'qa');
+      mkdirSync(testsDir, { recursive: true });
+      writeFileSync(path.join(testsDir, 'PD-2.spec.ts'), SPEC);
+      return { ...options, ask, testsDir, triageCacheDir: cacheDir };
+    };
+    await triageFailures([failure], freshRun(1));
+    await triageFailures([failure], freshRun(2));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(existsSync(path.join(cacheDir, 'PD-2.triage.json'))).toBe(true);
+  });
+
+  it('triages again when the test or the error changes', async () => {
+    const ask = answer({ verdict: 'real_bug', reason: 'Still listed.' });
+    await triageFailures([failure], { ...options, ask });
+    await triageFailures([{ ...failure, error: 'Timed out waiting for dialog' }], {
+      ...options,
+      ask,
+    });
+    writeFileSync(spec, SPEC.replace("{ name: 'Remove' }", "{ name: 'Erase' }"));
+    await triageFailures([failure], { ...options, ask });
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not repeat a failed repair for the same failure', async () => {
+    const ask = answer({ verdict: 'broken_test', reason: 'Wrong button name.', fixedTest: FIXED });
+    const failing = { ...options, ask, runPlaywright: rerun('unexpected') };
+    await triageFailures([failure], failing);
+    const {
+      results: [result],
+    } = await triageFailures([failure], failing);
+
+    expect(result!.triage).toEqual({
+      verdict: 'broken_test',
+      reason: 'Wrong button name.',
+      repaired: false,
+    });
+    expect(ask).toHaveBeenCalledOnce();
+    expect(failing.runPlaywright).toHaveBeenCalledOnce();
   });
 
   it('records "unknown" when the model never gives a usable answer', async () => {

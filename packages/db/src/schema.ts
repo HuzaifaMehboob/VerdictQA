@@ -192,11 +192,27 @@ export const reviews = sqliteTable('reviews', {
   usageCalls: integer('usage_calls'),
   usageTokens: integer('usage_tokens'),
   usageCostUsd: real('usage_cost_usd'),
+  /** Every model call of the review (step, model, tokens by kind, turns, cost), as JSON. */
+  usageDetail: text('usage_detail', { mode: 'json' }).$type<ReviewCallUsage[]>(),
   error: text('error'),
   ...timestamps,
   updatedAt: text('updated_at').notNull(),
   finishedAt: text('finished_at'),
 });
+
+/** One model call of a review, as the engine's usage meter reports it. */
+export interface ReviewCallUsage {
+  step: string;
+  label?: string;
+  model: string;
+  durationMs: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreation: number;
+  turns?: number;
+  costUsd: number;
+}
 
 /** One issue a review found in the diff. */
 export const findings = sqliteTable('findings', {

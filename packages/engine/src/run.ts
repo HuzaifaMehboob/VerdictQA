@@ -101,6 +101,8 @@ export interface RunTicketsOptions
   testsDir: string;
   /** Regenerate every spec even when its ticket has not changed. */
   regenerate?: boolean;
+  /** Where triage verdicts are cached; defaults to next to each spec. */
+  triageCacheDir?: string;
   /** Counts the run's model calls; its report is saved as usage.json. */
   usage?: UsageMeter;
 }

@@ -20,7 +20,10 @@ export interface DiffFile {
   commentable: Set<number>;
   additions: number;
   deletions: number;
-  /** The file's changes with new-side line numbers, for the prompt. */
+  /**
+   * The file's changes with new-side line numbers, for the prompt, in a compact
+   * form: `+12|added`, ` 13|kept`, `-|removed`.
+   */
   numbered: string;
 }
 
@@ -75,14 +78,14 @@ export function parseDiff(diff: string): DiffFile[] {
     } else if (line.startsWith('+')) {
       file.commentable.add(newLine);
       file.additions++;
-      file.lines.push(`+ ${String(newLine).padStart(5)} | ${line.slice(1)}`);
+      file.lines.push(`+${newLine}|${line.slice(1)}`);
       newLine++;
     } else if (line.startsWith('-')) {
       file.deletions++;
-      file.lines.push(`-       | ${line.slice(1)}`);
+      file.lines.push(`-|${line.slice(1)}`);
     } else if (line.startsWith(' ')) {
       file.commentable.add(newLine);
-      file.lines.push(`  ${String(newLine).padStart(5)} | ${line.slice(1)}`);
+      file.lines.push(` ${newLine}|${line.slice(1)}`);
       newLine++;
     }
     // "\ No newline at end of file" and anything else carries no line.
