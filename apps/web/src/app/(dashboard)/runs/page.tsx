@@ -1,11 +1,29 @@
 'use client';
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { FlaskConical, Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { formatCost, formatDate, RunOutcome } from '@/components/run-status';
-import { Button } from '@/components/ui/button';
+import {
+  EmptyState,
+  ErrorMessage,
+  PageBody,
+  PageHeader,
+  Pagination,
+  RepoSelect,
+  Toolbar,
+} from '@/components/page';
+import { RunOutcome } from '@/components/run-status';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -16,17 +34,17 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { getRepos, getRuns } from '@/lib/api';
+import { formatCost, formatDate } from '@/lib/format';
 
+const ANY = 'any';
 const RESULTS = [
-  { value: '', label: 'Any result' },
+  { value: ANY, label: 'Any result' },
   { value: 'passed', label: 'Passed' },
   { value: 'real_bug', label: 'Real bug' },
   { value: 'attention', label: 'Needs attention' },
   { value: 'running', label: 'Running' },
   { value: 'crashed', label: 'Crashed' },
 ];
-
-const field = 'h-9 rounded-md border bg-background px-3 text-sm';
 
 export default function RunsPage() {
   // useSearchParams needs a Suspense boundary for the static build.
@@ -38,8 +56,8 @@ export default function RunsPage() {
 }
 
 /**
- * The runs list (QA-23): newest first, filtered by repo, ticket and result.
- * Filters live in the URL so the back button from a run keeps them.
+ * Every test run, newest first, filtered by repo, ticket and result. Filters
+ * live in the URL so the back button from a run keeps them.
  */
 function Runs() {
   const router = useRouter();
@@ -73,84 +91,87 @@ function Runs() {
   const pages = runs.data ? Math.max(1, Math.ceil(runs.data.total / runs.data.pageSize)) : 1;
 
   return (
-    <div className="max-w-6xl space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Runs</h1>
-        <p className="text-sm text-muted-foreground">
-          Every test run of a PR, newest first. Open one to see each criterion.
-        </p>
-      </div>
+    <PageBody>
+      <PageHeader
+        title="Test runs"
+        description="Every test of a PR against its Jira acceptance criteria, newest first. Open one to see each criterion, its screenshots and the generated test."
+      />
 
-      <div className="flex flex-wrap gap-3">
-        <select
-          aria-label="Repository"
-          className={field}
+      <Toolbar>
+        <RepoSelect
+          repos={repos.data?.repos}
           value={filters.repo}
-          onChange={(e) => setFilter('repo', e.target.value)}
-        >
-          <option value="">All repos</option>
-          {repos.data?.repos.map((r) => (
-            <option key={r.fullName} value={r.fullName}>
-              {r.fullName}
-            </option>
-          ))}
-        </select>
-        <input
-          aria-label="Ticket"
-          placeholder="Ticket, e.g. PD-2"
-          className={`${field} w-44`}
-          defaultValue={filters.ticket}
-          onKeyDown={(e) => e.key === 'Enter' && setFilter('ticket', e.currentTarget.value.trim())}
-          onBlur={(e) => setFilter('ticket', e.currentTarget.value.trim())}
+          onChange={(repo) => setFilter('repo', repo)}
+          allLabel="All repositories"
+          className="w-full"
         />
-        <select
-          aria-label="Result"
-          className={field}
-          value={filters.result}
-          onChange={(e) => setFilter('result', e.target.value)}
+        <div className="relative w-full sm:w-52">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            aria-label="Ticket"
+            placeholder="Ticket, e.g. PD-2"
+            className="pl-9"
+            defaultValue={filters.ticket}
+            onKeyDown={(e) =>
+              e.key === 'Enter' && setFilter('ticket', e.currentTarget.value.trim())
+            }
+            onBlur={(e) => setFilter('ticket', e.currentTarget.value.trim())}
+          />
+        </div>
+        <Select
+          value={filters.result || ANY}
+          onValueChange={(value) => setFilter('result', value === ANY ? '' : value)}
         >
-          {RESULTS.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </select>
-      </div>
+          <SelectTrigger aria-label="Result" className="w-full sm:w-48">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RESULTS.map((r) => (
+              <SelectItem key={r.value} value={r.value}>
+                {r.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Toolbar>
 
       {runs.isError && runs.error.name !== 'UnauthorizedError' && (
-        <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-          Could not load runs: {runs.error.message}
-        </p>
+        <ErrorMessage>Could not load runs: {runs.error.message}</ErrorMessage>
       )}
 
-      <div className="rounded-lg border">
+      <Card className="gap-0 py-0">
         <Table>
           <TableHeader>
-            <TableRow>
-              <TableHead>Result</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="pl-4">Result</TableHead>
               <TableHead>Ticket</TableHead>
-              <TableHead>Repository</TableHead>
-              <TableHead>PR</TableHead>
+              <TableHead className="hidden lg:table-cell">Repository</TableHead>
+              <TableHead className="hidden sm:table-cell">PR</TableHead>
               <TableHead className="text-right">Passed</TableHead>
-              <TableHead className="text-right">Cost</TableHead>
-              <TableHead>Started</TableHead>
+              <TableHead className="hidden text-right md:table-cell">Cost</TableHead>
+              <TableHead className="hidden pr-4 md:table-cell">Started</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {runs.isPending &&
-              [0, 1, 2].map((row) => (
+              [0, 1, 2, 3].map((row) => (
                 <TableRow key={row}>
-                  <TableCell colSpan={7}>
-                    <Skeleton className="h-4 w-full" />
+                  <TableCell colSpan={7} className="px-4">
+                    <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               ))}
 
             {runs.data?.runs.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
-                  No runs match. Label a PR <code>ready-for-qa</code> on a switched-on repo to start
-                  one.
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={7}>
+                  <EmptyState icon={FlaskConical} title="No runs match">
+                    Label a PR <code>ready-for-qa</code> on a switched-on repository to start one,
+                    or clear the filters.
+                  </EmptyState>
                 </TableCell>
               </TableRow>
             )}
@@ -161,53 +182,48 @@ function Runs() {
                 className="cursor-pointer"
                 onClick={() => router.push(`/runs/${run.id}`)}
               >
-                <TableCell>
+                <TableCell className="pl-4">
                   <RunOutcome run={run} />
                 </TableCell>
                 <TableCell className="font-medium">
                   {/* A real link too, for keyboard users and opening in a new tab. */}
-                  <Link href={`/runs/${run.id}`} onClick={(e) => e.stopPropagation()}>
+                  <Link
+                    href={`/runs/${run.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="hover:underline"
+                  >
                     {run.ticket}
                   </Link>
                 </TableCell>
-                <TableCell className="text-muted-foreground">{run.repo}</TableCell>
-                <TableCell className="text-muted-foreground">#{run.pr}</TableCell>
+                <TableCell className="hidden max-w-64 truncate text-muted-foreground lg:table-cell">
+                  {run.repo}
+                </TableCell>
+                <TableCell className="hidden text-muted-foreground sm:table-cell">
+                  #{run.pr}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {run.total == null ? '–' : `${run.passed}/${run.total}`}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="hidden text-right tabular-nums md:table-cell">
                   {formatCost(run.usage?.costUsd)}
                 </TableCell>
-                <TableCell className="text-muted-foreground">{formatDate(run.startedAt)}</TableCell>
+                <TableCell className="hidden pr-4 text-muted-foreground md:table-cell">
+                  {formatDate(run.startedAt)}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </div>
+      </Card>
 
-      {runs.data && pages > 1 && (
-        <div className="flex items-center justify-end gap-3 text-sm">
-          <span className="text-muted-foreground">
-            Page {filters.page} of {pages}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={filters.page <= 1}
-            onClick={() => setFilter('page', String(filters.page - 1))}
-          >
-            Previous
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={filters.page >= pages}
-            onClick={() => setFilter('page', String(filters.page + 1))}
-          >
-            Next
-          </Button>
-        </div>
+      {runs.data && (
+        <Pagination
+          page={filters.page}
+          pages={pages}
+          total={runs.data.total}
+          onPage={(page) => setFilter('page', String(page))}
+        />
       )}
-    </div>
+    </PageBody>
   );
 }

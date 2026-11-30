@@ -1,12 +1,16 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ExternalLink, RotateCcw, Wrench } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ExternalLink, RotateCcw, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Highlight, themes } from 'prism-react-renderer';
-import { formatCost, formatDate, ResultIcon, RunOutcome } from '@/components/run-status';
+import type { ReactNode } from 'react';
+import { ErrorMessage, PageBody } from '@/components/page';
+import { ResultIcon, RunOutcome } from '@/components/run-status';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -17,10 +21,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { getRun, rerun, type RunDetail, type RunResult } from '@/lib/api';
+import { formatCost, formatDate, formatNumber } from '@/lib/format';
+import { useDark } from '@/lib/use-dark';
 
 /**
- * One run (QA-24): ✓/✗/⚠ per criterion with the triage reason, screenshots and
- * the generated test, plus usage per step, links to the PR and ticket, and Re-run.
+ * One run: ✓/✗/⚠ per criterion with the triage reason, screenshots and the
+ * generated test, plus usage per step, links to the PR and ticket, and Re-run.
  */
 export default function RunPage() {
   const id = Number(useParams<{ id: string }>().id);
@@ -30,121 +36,142 @@ export default function RunPage() {
     refetchInterval: (query) => (query.state.data?.status === 'running' ? 5000 : false),
   });
   const again = useMutation({ mutationFn: () => rerun(id) });
+  const data = run.data;
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <Link
-        href="/runs"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
-      >
-        <ArrowLeft className="size-4" aria-hidden /> All runs
-      </Link>
+    <PageBody>
+      <Button asChild variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground">
+        <Link href="/runs">
+          <ArrowLeft aria-hidden /> All test runs
+        </Link>
+      </Button>
 
-      {run.isPending && <Skeleton className="h-24 w-full" />}
+      {run.isPending && <Skeleton className="h-32 w-full rounded-xl" />}
       {run.isError && run.error.name !== 'UnauthorizedError' && (
-        <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+        <ErrorMessage>
           Could not load run {id}: {run.error.message}
-        </p>
+        </ErrorMessage>
       )}
 
-      {run.data && (
+      {data && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-semibold">
-                {run.data.ticket} · PR #{run.data.pr}
-              </h1>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  {data.ticket} <span className="text-muted-foreground">· PR #{data.pr}</span>
+                </h1>
+                <RunOutcome run={data} />
+              </div>
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                <RunOutcome run={run.data} />
-                {run.data.total != null && (
-                  <span>
-                    {run.data.passed}/{run.data.total} criteria passed
-                  </span>
-                )}
-                <span>{run.data.repo}</span>
-                <span>commit {run.data.sha.slice(0, 7)}</span>
-                <span>{formatDate(run.data.startedAt)}</span>
+                <span className="truncate">{data.repo}</span>
+                <span aria-hidden>·</span>
+                <code className="text-xs">{data.sha.slice(0, 7)}</code>
+                <span aria-hidden>·</span>
+                <span>{formatDate(data.startedAt)}</span>
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline" size="sm">
-                <a href={run.data.prUrl} target="_blank" rel="noreferrer">
-                  Pull request <ExternalLink className="size-4" aria-hidden />
+                <a href={data.prUrl} target="_blank" rel="noreferrer">
+                  Pull request <ExternalLink aria-hidden />
                 </a>
               </Button>
               <Button asChild variant="outline" size="sm">
-                <a href={run.data.ticketUrl} target="_blank" rel="noreferrer">
-                  Jira ticket <ExternalLink className="size-4" aria-hidden />
+                <a href={data.ticketUrl} target="_blank" rel="noreferrer">
+                  Jira ticket <ExternalLink aria-hidden />
                 </a>
               </Button>
               <Button
                 size="sm"
-                disabled={again.isPending || run.data.status === 'running'}
+                disabled={again.isPending || data.status === 'running'}
                 onClick={() => again.mutate()}
               >
-                <RotateCcw className="size-4" aria-hidden /> Re-run
+                <RotateCcw aria-hidden /> Re-run
               </Button>
             </div>
           </div>
 
           {again.isSuccess && (
-            <p role="status" className="rounded-md bg-muted p-3 text-sm">
-              Queued again as job {again.data.jobId}. The new run appears under{' '}
-              <Link href="/runs" className="underline">
-                Runs
+            <p role="status" className="rounded-lg border bg-muted/50 p-3 text-sm">
+              Queued again as job {again.data.jobId}. The new run shows under{' '}
+              <Link href="/runs" className="font-medium underline">
+                Test runs
               </Link>{' '}
               once the worker picks it up.
             </p>
           )}
-          {again.isError && (
-            <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              Could not re-run: {again.error.message}
-            </p>
-          )}
-          {run.data.error && (
-            <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              The run crashed: {run.data.error}
-            </p>
-          )}
+          {again.isError && <ErrorMessage>Could not re-run: {again.error.message}</ErrorMessage>}
+          {data.error && <ErrorMessage>The run crashed: {data.error}</ErrorMessage>}
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-semibold">Criteria</h2>
-            {run.data.results.length === 0 && (
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-4">
+            <Summary label="Criteria passed">
+              {data.total == null ? '–' : `${data.passed} of ${data.total}`}
+            </Summary>
+            <Summary label="Model calls">
+              {data.usage ? formatNumber(data.usage.calls) : '–'}
+            </Summary>
+            <Summary label="Tokens">
+              {data.usage?.tokens == null ? '–' : formatNumber(data.usage.tokens)}
+            </Summary>
+            <Summary label="Estimated cost">{formatCost(data.usage?.costUsd)}</Summary>
+          </dl>
+
+          <section className="grid gap-3" aria-labelledby="criteria-h">
+            <h2 id="criteria-h" className="text-lg font-semibold">
+              Acceptance criteria
+            </h2>
+            {data.results.length === 0 && (
               <p className="text-sm text-muted-foreground">No results yet.</p>
             )}
-            {run.data.results.map((result, index) => (
+            {data.results.map((result, index) => (
               <Criterion key={result.criterionId ?? index} result={result} />
             ))}
           </section>
 
-          <Usage run={run.data} />
+          <Usage run={data} />
         </>
       )}
+    </PageBody>
+  );
+}
+
+function Summary({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="bg-card p-4">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-xl font-semibold tabular-nums">{children}</dd>
     </div>
   );
 }
 
 function Criterion({ result }: { result: RunResult }) {
   return (
-    <details className="group rounded-lg border" open={result.status !== 'pass'}>
-      <summary className="flex cursor-pointer list-none items-start gap-3 p-4">
+    <details
+      className="group overflow-hidden rounded-xl border bg-card shadow-xs"
+      open={result.status !== 'pass'}
+    >
+      <summary className="flex cursor-pointer list-none items-start gap-3 p-4 outline-none hover:bg-muted/40 focus-visible:bg-muted/40 [&::-webkit-details-marker]:hidden">
         <ResultIcon result={result} />
-        <div className="flex-1 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <p className="font-medium">
             {result.criterionId && (
-              <span className="mr-2 text-muted-foreground">{result.criterionId}</span>
+              <span className="mr-2 font-mono text-xs text-muted-foreground">
+                {result.criterionId}
+              </span>
             )}
             {result.text}
           </p>
           {result.reason && <p className="text-sm text-muted-foreground">{result.reason}</p>}
         </div>
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {result.repaired && (
-            <span className="inline-flex items-center gap-1" title="The test was repaired">
-              <Wrench className="size-3.5" aria-hidden /> repaired
-            </span>
+            <Badge variant="outline">
+              <Wrench aria-hidden /> Repaired
+            </Badge>
           )}
           {(result.durationMs / 1000).toFixed(1)}s
+          <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
         </span>
       </summary>
 
@@ -158,7 +185,7 @@ function Criterion({ result }: { result: RunResult }) {
                     <img
                       src={`/api${shot.url}`}
                       alt={`Screenshot for ${result.criterionId ?? result.text}`}
-                      className="max-h-64 rounded-md border"
+                      className="max-h-64 max-w-full rounded-md border"
                     />
                   </a>
                 ),
@@ -176,10 +203,14 @@ function Criterion({ result }: { result: RunResult }) {
 }
 
 function TestCode({ code }: { code: string }) {
+  const dark = useDark();
   return (
-    <Highlight code={code} language="tsx" theme={themes.github}>
+    <Highlight code={code} language="tsx" theme={dark ? themes.vsDark : themes.github}>
       {({ className, style, tokens, getLineProps, getTokenProps }) => (
-        <pre className={`${className} overflow-x-auto rounded-md border p-3 text-xs`} style={style}>
+        <pre
+          className={`${className} overflow-x-auto rounded-lg border p-4 font-mono text-xs leading-relaxed`}
+          style={style}
+        >
           {tokens.map((line, i) => (
             <div key={i} {...getLineProps({ line })}>
               {line.map((token, key) => (
@@ -198,46 +229,48 @@ function Usage({ run }: { run: RunDetail }) {
   const steps = Object.entries(run.usageByStep ?? {});
   if (!run.usage && steps.length === 0) return null;
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-semibold">Usage</h2>
-      <div className="rounded-lg border">
+    <Card className="gap-0 py-0">
+      <CardHeader className="py-4">
+        <CardTitle>Usage by step</CardTitle>
+      </CardHeader>
+      <CardContent className="border-t px-0">
         <Table>
           <TableHeader>
-            <TableRow>
-              <TableHead>Step</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="pl-5">Step</TableHead>
               <TableHead className="text-right">Model calls</TableHead>
               <TableHead className="text-right">Tokens</TableHead>
-              <TableHead className="text-right">Cost</TableHead>
+              <TableHead className="pr-5 text-right">Cost</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {steps.map(([step, usage]) => (
               <TableRow key={step}>
-                <TableCell className="capitalize">{step}</TableCell>
+                <TableCell className="pl-5 capitalize">{step}</TableCell>
                 <TableCell className="text-right tabular-nums">{usage.calls}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {usage.tokens.toLocaleString()}
+                  {formatNumber(usage.tokens)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="pr-5 text-right tabular-nums">
                   {formatCost(usage.costUsd)}
                 </TableCell>
               </TableRow>
             ))}
             {run.usage && (
-              <TableRow className="font-medium">
-                <TableCell>Total</TableCell>
+              <TableRow className="bg-muted/40 font-medium hover:bg-muted/40">
+                <TableCell className="pl-5">Total</TableCell>
                 <TableCell className="text-right tabular-nums">{run.usage.calls}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {run.usage.tokens?.toLocaleString() ?? '–'}
+                  {run.usage.tokens == null ? '–' : formatNumber(run.usage.tokens)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="pr-5 text-right tabular-nums">
                   {formatCost(run.usage.costUsd)}
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
-      </div>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
