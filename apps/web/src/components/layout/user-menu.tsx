@@ -1,35 +1,23 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ChevronsUpDown, LogOut, Monitor, Moon, Sun } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ChevronsUpDown, LogOut } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getMe, logout } from '@/lib/api';
-import { applyTheme, savedTheme, type Theme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-const THEMES = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-  { value: 'system', label: 'System', icon: Monitor },
-] as const;
-
-/** The signed-in user at the foot of the sidebar: theme choice and log out. */
+/** The signed-in user at the foot of the sidebar, with log out. */
 export function UserMenu({ compact = false }: { compact?: boolean }) {
   const me = useQuery({ queryKey: ['me'], queryFn: getMe });
-  const [theme, setTheme] = useState<Theme>('system');
-  useEffect(() => setTheme(savedTheme()), []);
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: () => window.location.assign('/login'),
@@ -45,7 +33,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
           'flex w-full items-center gap-2 rounded-md p-2 text-left text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-sidebar-accent',
           compact && 'md:collapsed:justify-center md:collapsed:p-1',
         )}
-        aria-label="Account and theme"
+        aria-label="Account"
       >
         <Avatar className="size-7 rounded-md">
           {me.data.avatarUrl && <AvatarImage src={me.data.avatarUrl} alt="" />}
@@ -65,23 +53,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
       <DropdownMenuContent side="top" align="start" className="w-56">
         <DropdownMenuLabel className="truncate">{me.data.login}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Theme
-        </DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={theme}
-          onValueChange={(value) => {
-            setTheme(value as Theme);
-            applyTheme(value as Theme);
-          }}
-        >
-          {THEMES.map(({ value, label, icon: Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-              <Icon aria-hidden /> {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
+
         <DropdownMenuItem
           variant="destructive"
           disabled={signOut.isPending}

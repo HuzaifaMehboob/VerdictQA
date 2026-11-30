@@ -16,6 +16,7 @@ import {
 import { isSidebarCollapsed, setSidebarCollapsed } from '@/lib/theme';
 import { Logo, SidebarNav } from './app-sidebar';
 import { findNavItem } from './nav';
+import { ThemeToggle } from './theme-toggle';
 import { UserMenu } from './user-menu';
 
 const DOCS_URL = 'https://github.com/HuzaifaMehboob/VerdictQA#readme';
@@ -91,6 +92,7 @@ export function SiteHeader() {
         </ol>
       </nav>
 
+      <ThemeToggle />
       <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
         <a href={DOCS_URL} target="_blank" rel="noreferrer">
           <BookOpen aria-hidden />
