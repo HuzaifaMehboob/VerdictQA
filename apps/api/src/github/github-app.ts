@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { App } from '@octokit/app';
 import { COMMENT_MARKER, mergeComment } from './comment-sections';
+import { diffFromFiles, type PullFile } from './diff-from-files';
 
 /**
  * What the worker needs from GitHub, acting as the GitHub App installation
@@ -135,13 +136,29 @@ export function createGitHub({
     async getPullDiff({ repo, pr, installationId }) {
       const octokit = await client(installationId);
       const [owner, name] = repo.split('/') as [string, string];
-      const { data } = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
-        owner,
-        repo: name,
-        pull_number: pr,
-        mediaType: { format: 'diff' },
-      });
-      return data as unknown as string;
+      try {
+        const { data } = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+          owner,
+          repo: name,
+          pull_number: pr,
+          mediaType: { format: 'diff' },
+        });
+        return data as unknown as string;
+      } catch (error) {
+        // GitHub refuses the .diff format past 20,000 lines; the files list still has each patch.
+        if ((error as { status?: number }).status !== 406) throw error;
+        const files: PullFile[] = [];
+        // GitHub lists at most 3,000 files, 100 per page.
+        for (let page = 1; page <= 30; page++) {
+          const { data } = await octokit.request(
+            'GET /repos/{owner}/{repo}/pulls/{pull_number}/files',
+            { owner, repo: name, pull_number: pr, per_page: 100, page },
+          );
+          files.push(...data);
+          if (data.length < 100) break;
+        }
+        return diffFromFiles(files);
+      }
     },
 
     async readFile({ repo, sha, installationId }, filePath) {
