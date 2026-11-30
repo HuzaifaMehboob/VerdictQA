@@ -12,7 +12,13 @@ import {
   type CriterionCoverage,
   type Strictness,
 } from './findings';
-import { chunkFiles, gateFiles, prioritizeFiles, type SkippedFile } from './gate';
+import {
+  chunkFiles,
+  dropClassNameHunks,
+  gateFiles,
+  prioritizeFiles,
+  type SkippedFile,
+} from './gate';
 import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
 import { verifyFindings } from './verify';
 
@@ -107,9 +113,11 @@ export async function reviewDiff({
     (file) => previous.fileHashes?.[file.path] === hashes.get(file.path),
   );
   const changed = gated.files.filter((file) => !unchanged.includes(file));
+  // Hashes stay on the whole diff; only the prompt leaves out className-only hunks.
+  const styled = dropClassNameHunks(changed);
 
   const { chunks: allChunks, skipped: tooLarge } = chunkFiles(
-    prioritizeFiles(changed, title),
+    prioritizeFiles(styled.files, title),
     maxChunkChars,
   );
   // Keep a call for the verifier only when the budget leaves one for the review too.
@@ -119,7 +127,7 @@ export async function reviewDiff({
     .slice(reviewCalls)
     .flat()
     .map((file) => ({ path: file.path, reason: "over this review's call budget" }));
-  const skipped = [...gated.skipped, ...tooLarge, ...overBudget];
+  const skipped = [...gated.skipped, ...styled.skipped, ...tooLarge, ...overBudget];
   const reviewed = chunks.flat();
   log(
     `review: ${reviewed.length} file(s) in ${chunks.length} part(s), ${unchanged.length} unchanged, ${skipped.length} skipped`,

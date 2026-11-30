@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   chunkFiles,
   diffHash,
+  dropClassNameHunks,
   dropPosted,
   gateFiles,
   inlineCommentBody,
@@ -118,6 +119,48 @@ describe('parseDiff', () => {
       ' 13|}',
       ' 14|',
     ]);
+  });
+});
+
+describe('dropClassNameHunks', () => {
+  const STYLED = [
+    'diff --git a/src/card.tsx b/src/card.tsx',
+    '--- a/src/card.tsx',
+    '+++ b/src/card.tsx',
+    '@@ -4,3 +4,3 @@ export function Card() {',
+    '   return (',
+    '-    <div className="p-2 border">',
+    '+    <div className={`p-4 ${tone}`}>',
+    '       <Title />',
+    '@@ -20,2 +20,2 @@ export function Card() {',
+    '-  const open = false;',
+    '+  const open = true;',
+    '   return open;',
+    'diff --git a/src/badge.tsx b/src/badge.tsx',
+    '--- a/src/badge.tsx',
+    '+++ b/src/badge.tsx',
+    '@@ -1,1 +1,1 @@',
+    "-export const Badge = () => <span class='a'>x</span>;",
+    '+export const Badge = () => <span className={cn("b", big)}>x</span>;',
+    '',
+  ].join('\n');
+
+  it('keeps only hunks with a real change, and skips files left with none', () => {
+    const { files, skipped } = dropClassNameHunks(parseDiff(STYLED));
+    expect(files.map((f) => f.path)).toEqual(['src/card.tsx']);
+    expect(files[0]!.numbered).not.toContain('className');
+    expect(files[0]!.numbered).toContain('+20|  const open = true;');
+    expect(skipped).toEqual([{ path: 'src/badge.tsx', reason: 'only className changes' }]);
+  });
+
+  it('keeps a hunk that changes code next to a className', () => {
+    const diff = STYLED.replace('<div className={`p-4 ${tone}`}>', '<section className="p-4">');
+    expect(dropClassNameHunks(parseDiff(diff)).files[0]!.numbered).toContain('<section');
+  });
+
+  it('leaves files without className changes as they are', () => {
+    const files = gateFiles(parseDiff(DIFF)).files;
+    expect(dropClassNameHunks(files).files).toEqual(files);
   });
 });
 
@@ -362,6 +405,22 @@ describe('reviewDiff', () => {
     expect(ask.mock.calls[1]![0].prompt).toContain('1. [P1] src/cart.js:11: Wrong');
     expect(result.inline.map((f) => f.line)).toEqual([12]);
     expect(result.rejected).toBe(1);
+  });
+
+  it('makes no call for a PR that only changes className values', async () => {
+    const ask = vi.fn(async () => answer([]));
+    const diff = [
+      'diff --git a/src/badge.tsx b/src/badge.tsx',
+      '--- a/src/badge.tsx',
+      '+++ b/src/badge.tsx',
+      '@@ -1,1 +1,1 @@',
+      '-export const Badge = () => <span className="a">x</span>;',
+      '+export const Badge = () => <span className="b">x</span>;',
+      '',
+    ].join('\n');
+    const result = await reviewDiff({ diff, title: 't', ask, model: 'm', repoDir: '.' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(result.skipped).toEqual([{ path: 'src/badge.tsx', reason: 'only className changes' }]);
   });
 
   it('skips the verifier call when there is nothing to verify', async () => {

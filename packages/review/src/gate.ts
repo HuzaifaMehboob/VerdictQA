@@ -51,6 +51,37 @@ export function gateFiles(files: DiffFile[], ignorePaths: string[] = []): GatedF
   return { files: kept, skipped };
 }
 
+/** A `className=` or `class=` attribute with a quoted, template or `{…}` value. */
+const CLASS_ATTRIBUTE = /\b(?:className|class)=(?:"[^"]*"|'[^']*'|\{`[^`]*`\}|\{[^{}]*\})/g;
+
+/**
+ * Drops hunks whose only change is a `className`/`class` value (2.9% of the
+ * prompt on a 190-file UI PR, measured 1 Dec): they cost tokens and never hold
+ * a defect the reviewer reports. A file left with no hunk is skipped.
+ */
+export function dropClassNameHunks(files: DiffFile[]): GatedFiles {
+  const kept: DiffFile[] = [];
+  const skipped: SkippedFile[] = [];
+  for (const file of files) {
+    const hunks = file.numbered.split(/\n(?=@@ )/);
+    const real = hunks.filter((hunk) => !classNameOnly(hunk));
+    if (real.length === 0) skipped.push({ path: file.path, reason: 'only className changes' });
+    else kept.push(real.length === hunks.length ? file : { ...file, numbered: real.join('\n') });
+  }
+  return { files: kept, skipped };
+}
+
+function classNameOnly(hunk: string): boolean {
+  const removed: string[] = [];
+  const added: string[] = [];
+  for (const line of hunk.split('\n')) {
+    const code = line.slice(line.indexOf('|') + 1).replace(CLASS_ATTRIBUTE, '');
+    if (line.startsWith('-|')) removed.push(code);
+    else if (/^\+\d+\|/.test(line)) added.push(code);
+  }
+  return added.length > 0 && added.join('\n') === removed.join('\n');
+}
+
 /** Tests, fixtures, assets, data and docs: reviewed last when the call budget runs short. */
 const LOW_PRIORITY =
   /(^|\/)(e2e|tests?|__tests__|fixtures?|public|assets|messages|locales?|docs)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.(json|ya?ml|md|mdx|svg|css|scss|txt)$/;
