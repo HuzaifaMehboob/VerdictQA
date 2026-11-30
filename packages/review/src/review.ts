@@ -12,7 +12,7 @@ import {
   type CriterionCoverage,
   type Strictness,
 } from './findings';
-import { chunkFiles, gateFiles, type SkippedFile } from './gate';
+import { chunkFiles, gateFiles, prioritizeFiles, type SkippedFile } from './gate';
 import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
 import { verifyFindings } from './verify';
 
@@ -108,7 +108,10 @@ export async function reviewDiff({
   );
   const changed = gated.files.filter((file) => !unchanged.includes(file));
 
-  const { chunks: allChunks, skipped: tooLarge } = chunkFiles(changed, maxChunkChars);
+  const { chunks: allChunks, skipped: tooLarge } = chunkFiles(
+    prioritizeFiles(changed, title),
+    maxChunkChars,
+  );
   // Keep a call for the verifier only when the budget leaves one for the review too.
   const reviewCalls = Math.max(1, maxCalls - (verifyModel && maxCalls >= 2 ? 1 : 0));
   const chunks = allChunks.slice(0, reviewCalls);
@@ -184,7 +187,9 @@ export async function reviewDiff({
     files: reviewed,
     unchanged: unchanged.map((file) => file.path),
     skipped,
-    summary: summaries.join('\n\n'),
+    // One sentence per part reads as a list, not as several overlapping summaries.
+    summary:
+      summaries.length > 1 ? summaries.map((line) => `- ${line}`).join('\n') : (summaries[0] ?? ''),
     ...(confidences.length > 0 && { confidence: Math.min(...confidences) }),
     ...placeFindings(fresh, reviewed, maxInline, strictness),
     rejected: verified.rejected.length,

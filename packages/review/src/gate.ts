@@ -51,6 +51,33 @@ export function gateFiles(files: DiffFile[], ignorePaths: string[] = []): GatedF
   return { files: kept, skipped };
 }
 
+/** Tests, fixtures, assets, data and docs: reviewed last when the call budget runs short. */
+const LOW_PRIORITY =
+  /(^|\/)(e2e|tests?|__tests__|fixtures?|public|assets|messages|locales?|docs)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.(json|ya?ml|md|mdx|svg|css|scss|txt)$/;
+
+/**
+ * Orders files so the ones that matter most come first, since a call budget
+ * cuts off the end: files named after words in the PR title, then other code,
+ * then tests, assets and data. Diff order is kept within each group, so
+ * related files stay in the same chunk.
+ */
+export function prioritizeFiles(files: DiffFile[], title = ''): DiffFile[] {
+  const words = title
+    .replace(/^\w+(\([^)]*\))?!?:/, '') // a "feat(scope):" prefix names no file
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 4);
+  const rank = (file: DiffFile) => {
+    if (LOW_PRIORITY.test(file.path)) return 2;
+    const path = file.path.toLowerCase();
+    return words.some((word) => path.includes(word)) ? 0 : 1;
+  };
+  return files
+    .map((file, index) => ({ file, index, rank: rank(file) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ file }) => file);
+}
+
 /**
  * Groups files into chunks of at most `maxChars` of numbered diff, so each
  * model call reads a bounded amount. A single file over the limit is skipped:

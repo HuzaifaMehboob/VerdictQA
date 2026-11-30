@@ -12,6 +12,7 @@ import {
   parseDiff,
   parseReviewAnswer,
   placeFindings,
+  prioritizeFiles,
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
@@ -116,6 +117,34 @@ describe('parseDiff', () => {
       '+    12 |   return sum + tax;',
       '     13 | }',
       '     14 | ',
+    ]);
+  });
+});
+
+describe('prioritizeFiles', () => {
+  it('puts files named in the title first and tests, assets and data last', () => {
+    const paths = [
+      'components/admin/coaching/coach-editor.tsx',
+      'e2e/forms.spec.ts',
+      'components/admin/settings/ai-assistants-section.tsx',
+      'public/brand/playdezk-mark.svg',
+      'lib/api/client.ts',
+      'messages/en.json',
+      'lib/api/ai-assistants.ts',
+      'tests/service-worker.test.mjs',
+    ];
+    const files = paths.map((path) => ({ ...parseDiff(DIFF)[0]!, path }));
+    expect(
+      prioritizeFiles(files, 'feat(admin): AI assistants card in Settings').map((f) => f.path),
+    ).toEqual([
+      'components/admin/settings/ai-assistants-section.tsx',
+      'lib/api/ai-assistants.ts',
+      'components/admin/coaching/coach-editor.tsx',
+      'lib/api/client.ts',
+      'e2e/forms.spec.ts',
+      'public/brand/playdezk-mark.svg',
+      'messages/en.json',
+      'tests/service-worker.test.mjs',
     ]);
   });
 });
@@ -406,6 +435,25 @@ describe('reviewDiff', () => {
     ).toHaveLength(2);
     // Files never reviewed get no hash, so the next review still covers them.
     expect(Object.keys(result.fileHashes)).toEqual(['src/cart.js']);
+  });
+
+  it('lists one line per part when the review needed several calls', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(JSON.stringify({ summary: 'Part one.', confidence: 4, findings: [] }))
+      .mockResolvedValueOnce(JSON.stringify({ summary: 'Part two.', confidence: 3, findings: [] }));
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      maxCalls: 2,
+      maxChunkChars: Math.max(...files.map((f) => f.numbered.length)),
+    });
+    expect(result.summary).toBe('- Part one.\n- Part two.');
+    expect(ask.mock.calls[0]![0].prompt).toContain('one sentence on the files in this part only');
   });
 
   it('retries once on an invalid answer', async () => {
