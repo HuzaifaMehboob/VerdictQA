@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import type { Level } from '@qa/shared/settings';
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
@@ -20,14 +21,17 @@ export interface NewReview {
   pr: number;
   installationId: number;
   trigger: 'label' | 'comment' | 'push' | 'closed';
+  /** The level asked for in an `@verdictqa review <level>` comment, for this run only. */
+  level?: Level;
 }
 
-export interface Review extends NewReview {
+export interface Review extends Omit<NewReview, 'level'> {
   id: number;
   /** Whether the agent is switched on for the repo; the worker skips it otherwise. */
   repoEnabled: boolean;
   status: ReviewStatus;
   attempts: number;
+  requestedLevel?: Level;
   headSha?: string;
   reviewUrl?: string;
   error?: string;
@@ -73,6 +77,8 @@ export interface FinishReviewInput {
   /** A hash of each reviewable file's diff, so the next review skips unchanged files. */
   fileHashes: Record<string, string>;
   findings: FindingInput[];
+  /** The level the review ran at, where it came from, and the risk score behind an automatic one. */
+  level?: { level: Level; source: string; score?: number; reasons: string[] };
 }
 
 /** One row of the dashboard's reviews list, with its findings. */
@@ -89,6 +95,10 @@ export interface ReviewListItem {
   usage: { calls: number; costUsd: number } | null;
   /** Why it was skipped or failed. */
   error: string | null;
+  level: string | null;
+  levelSource: string | null;
+  autoScore: number | null;
+  autoReasons: string[] | null;
   createdAt: string;
   finishedAt: string | null;
   findings: (Omit<FindingInput, 'suggestion' | 'kind'> & {
@@ -118,10 +128,26 @@ export class ReviewStore {
         and(eq(reviews.repoId, repoId), eq(reviews.pr, review.pr), eq(reviews.status, 'queued')),
       )
       .get();
-    if (waiting) return this.get(waiting.id)!;
+    if (waiting) {
+      // A new level request replaces the old one; a request without one leaves it.
+      if (review.level) {
+        this.db
+          .update(reviews)
+          .set({ requestedLevel: review.level, updatedAt: now() })
+          .where(eq(reviews.id, waiting.id))
+          .run();
+      }
+      return this.get(waiting.id)!;
+    }
     const { id } = this.db
       .insert(reviews)
-      .values({ repoId, pr: review.pr, trigger: review.trigger, updatedAt: now() })
+      .values({
+        repoId,
+        pr: review.pr,
+        trigger: review.trigger,
+        requestedLevel: review.level ?? null,
+        updatedAt: now(),
+      })
       .returning({ id: reviews.id })
       .get();
     return this.get(id)!;
@@ -150,6 +176,7 @@ export class ReviewStore {
       trigger: review.trigger,
       status: review.status,
       attempts: review.attempts,
+      ...(review.requestedLevel !== null && { requestedLevel: review.requestedLevel as Level }),
       ...(review.headSha !== null && { headSha: review.headSha }),
       ...(review.reviewUrl !== null && { reviewUrl: review.reviewUrl }),
       ...(review.error !== null && { error: review.error }),
@@ -192,6 +219,10 @@ export class ReviewStore {
           usageDetail: input.usageDetail ?? null,
           confidence: input.confidence ?? null,
           fileHashes: input.fileHashes,
+          level: input.level?.level ?? null,
+          levelSource: input.level?.source ?? null,
+          autoScore: input.level?.score ?? null,
+          autoReasons: input.level?.reasons ?? null,
           error: null,
           updatedAt: now(),
           finishedAt: now(),
@@ -330,6 +361,10 @@ export class ReviewStore {
             ? null
             : { calls: review.usageCalls, costUsd: review.usageCostUsd ?? 0 },
         error: review.error,
+        level: review.level,
+        levelSource: review.levelSource,
+        autoScore: review.autoScore,
+        autoReasons: review.autoReasons,
         createdAt: review.createdAt,
         finishedAt: review.finishedAt,
         findings: found

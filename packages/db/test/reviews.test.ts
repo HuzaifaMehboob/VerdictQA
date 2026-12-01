@@ -33,6 +33,44 @@ describe('ReviewStore', () => {
     expect(store.add(review).id).not.toBe(first.id);
   });
 
+  it('keeps the level asked for in a comment, also on a de-duplicated request', () => {
+    const asked = store.add({ ...review, trigger: 'comment', level: 'high' });
+    expect(store.get(asked.id)?.requestedLevel).toBe('high');
+
+    // A later request without a level leaves it alone; one with a level replaces it.
+    expect(store.add(review).id).toBe(asked.id);
+    expect(store.get(asked.id)?.requestedLevel).toBe('high');
+    expect(store.add({ ...review, level: 'low' }).id).toBe(asked.id);
+    expect(store.get(asked.id)?.requestedLevel).toBe('low');
+  });
+
+  it('saves the level, its source and score, or null without one', () => {
+    const base = { headSha: 's', summary: '', reviewUrl: 'u', fileHashes: {}, findings: [] };
+    const withLevel = store.add(review);
+    store.takeNext();
+    store.finish(withLevel.id, {
+      ...base,
+      level: { level: 'medium', source: 'auto', score: 2, reasons: ['changes code in 1 file'] },
+    });
+    const without = store.add({ ...review, pr: 9 });
+    store.takeNext();
+    store.finish(without.id, base);
+
+    const [second, first] = store.list({ repos: [REPO] }).reviews;
+    expect(first).toMatchObject({
+      level: 'medium',
+      levelSource: 'auto',
+      autoScore: 2,
+      autoReasons: ['changes code in 1 file'],
+    });
+    expect(second).toMatchObject({
+      level: null,
+      levelSource: null,
+      autoScore: null,
+      autoReasons: null,
+    });
+  });
+
   it('reports whether the repo is switched on', () => {
     store.add(review);
     setRepoEnabled(db, REPO, 7, true);
