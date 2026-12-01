@@ -83,7 +83,7 @@ function classNameOnly(hunk: string): boolean {
 }
 
 /** Tests, fixtures, assets, data and docs: reviewed last when the call budget runs short. */
-const LOW_PRIORITY =
+export const LOW_PRIORITY =
   /(^|\/)(e2e|tests?|__tests__|fixtures?|public|assets|messages|locales?|docs)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.(json|ya?ml|md|mdx|svg|css|scss|txt)$/;
 
 /**

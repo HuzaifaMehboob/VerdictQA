@@ -37,3 +37,21 @@ export {
   VERIFY_SYSTEM,
 } from './verify';
 export type { Verified, VerifyOptions } from './verify';
+export {
+  enforcedFloor,
+  LEVEL_CONFIG_FILE,
+  LEVEL_PROFILES,
+  parsePathRules,
+  pickRequest,
+  resolveLevel,
+  scoreRisk,
+} from './level';
+export type {
+  LevelProfile,
+  LevelRequest,
+  LevelSettings,
+  PathRule,
+  RequestSource,
+  Resolution,
+  RiskScore,
+} from './level';

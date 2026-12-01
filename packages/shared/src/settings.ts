@@ -29,6 +29,9 @@ export const smokeSchema = z
   })
   .strict();
 
+export const LEVELS = ['low', 'medium', 'high'] as const;
+export type Level = (typeof LEVELS)[number];
+
 export const STRICTNESS = ['low', 'medium', 'high'] as const;
 export type Strictness = (typeof STRICTNESS)[number];
 
