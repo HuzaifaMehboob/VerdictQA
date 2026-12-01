@@ -32,53 +32,47 @@ export const smokeSchema = z
 export const LEVELS = ['low', 'medium', 'high'] as const;
 export type Level = (typeof LEVELS)[number];
 
-/** `strictness` and `maxInline` now come from the level; old saved settings still carry them. */
-function dropLegacyReviewKeys(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
-  const {
-    strictness: _strictness,
-    maxInline: _maxInline,
-    ...rest
-  } = value as Record<string, unknown>;
-  return rest;
-}
-
 /**
  * Code review settings (week 15). Every field has a default, so configs and
  * saved settings from before week 15 keep working. A review still needs the
  * repo switched on and a trigger (label, comment, or a push while labelled).
  */
-export const reviewSettingsSchema = z.preprocess(
-  dropLegacyReviewKeys,
-  z
-    .object({
-      /** Off: no code reviews for the repo, whatever triggers them. */
-      enabled: z.boolean().default(true),
-      /** Review new commits while the PR has the verdictqa-review label. */
-      onPush: z.boolean().default(true),
-      /** Highest level a review may run at, whatever the PR asks for. */
-      maxLevel: z.enum(LEVELS).default('medium'),
-      /** Lowest level a review may run at. */
-      minLevel: z.enum(LEVELS).default('low'),
-      /** Off: use the maximum level when the PR asks for nothing. */
-      autoLevel: z.boolean().default(true),
-      /** Let a PR ask for a level with a label or comment. */
-      allowPrRequests: z.boolean().default(true),
-      /** Globs (`docs/**`, `*.sql`) for files the reviewer never reads. */
-      ignorePaths: z.array(z.string().trim().min(1, 'must not be empty')).default([]),
-      /** Most review model calls per calendar month for the repo; no limit when missing. */
-      monthlyCalls: z
-        .number()
-        .int('must be a whole number')
-        .positive('must be at least 1')
-        .optional(),
-    })
-    .strict()
-    .refine((r) => LEVELS.indexOf(r.minLevel) <= LEVELS.indexOf(r.maxLevel), {
-      path: ['minLevel'],
-      error: 'must not be above the maximum level',
-    }),
-);
+export const reviewSettingsSchema = z
+  .object({
+    /** Off: no code reviews for the repo, whatever triggers them. */
+    enabled: z.boolean().default(true),
+    /** Review new commits while the PR has the verdictqa-review label. */
+    onPush: z.boolean().default(true),
+    /** Highest level a review may run at, whatever the PR asks for. */
+    maxLevel: z.enum(LEVELS).optional(),
+    /** Lowest level a review may run at. */
+    minLevel: z.enum(LEVELS).default('low'),
+    /** Off: use the maximum level when the PR asks for nothing. */
+    autoLevel: z.boolean().default(true),
+    /** Let a PR ask for a level with a label or comment. */
+    allowPrRequests: z.boolean().default(true),
+    /** Globs (`docs/**`, `*.sql`) for files the reviewer never reads. */
+    ignorePaths: z.array(z.string().trim().min(1, 'must not be empty')).default([]),
+    /** Most review model calls per calendar month for the repo; no limit when missing. */
+    monthlyCalls: z
+      .number()
+      .int('must be a whole number')
+      .positive('must be at least 1')
+      .optional(),
+    /** Saved before review levels; read once, then dropped (see the transform). */
+    strictness: z.unknown().optional(),
+    maxInline: z.unknown().optional(),
+  })
+  .strict()
+  .transform(({ strictness, maxInline: _maxInline, maxLevel, ...review }) => ({
+    ...review,
+    // An old `strictness: 'high'` becomes the High maximum; other old values mean the default.
+    maxLevel: maxLevel ?? (strictness === 'high' ? ('high' as const) : ('medium' as const)),
+  }))
+  .refine((r) => LEVELS.indexOf(r.minLevel) <= LEVELS.indexOf(r.maxLevel), {
+    path: ['minLevel'],
+    error: 'must not be above the maximum level',
+  });
 
 export type ReviewSettings = z.output<typeof reviewSettingsSchema>;
 

@@ -1,4 +1,5 @@
 import { findIssueKey } from '@qa/engine';
+import { LEVEL_LABEL } from '@qa/review';
 import type { Level } from '@qa/shared/settings';
 import { z } from 'zod';
 
@@ -17,8 +18,6 @@ import { z } from 'zod';
 export const READY_LABEL = 'ready-for-qa';
 export const REVIEW_LABEL = 'verdictqa-review';
 const REVIEW_COMMAND = /(^|\s)@verdictqa\s+review(?:\s+(low|medium|high))?\b/i;
-/** A label that asks for a level; the worker reads it, this only decides whether to queue. */
-const LEVEL_LABEL = /^verdictqa:(low|medium|high)$/i;
 
 export interface QueuedRun {
   /** Missing when neither the branch nor the title has a Jira key. */

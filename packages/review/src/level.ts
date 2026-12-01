@@ -102,6 +102,9 @@ export interface RiskScore {
 const CONTRACT =
   /(^|\/)(migrations?)\/|\.sql$|(^|\/)schema\.[a-z]+$|(^|\/)\.env|(^|\/)(openapi|swagger)[^/]*\.(ya?ml|json)$|\.proto$|\.graphql$/i;
 
+/** A path in a reason, in backticks so GitHub shows it literally (none can be inside it). */
+const quote = (path: string) => '`' + path.replaceAll('`', '') + '`';
+
 /** Picks an automatic level from the changed paths. Each signal counts once. */
 export function scoreRisk(paths: string[], rules: PathRule[]): RiskScore {
   if (paths.length === 0) return { score: 0, level: 'low', reasons: ['nothing to review'] };
@@ -113,14 +116,14 @@ export function scoreRisk(paths: string[], rules: PathRule[]): RiskScore {
     const hit = paths.find((path) => matchesAny(path, patterns));
     if (hit) {
       score += level === 'high' ? 5 : 2;
-      reasons.push(`touches ${hit} (${level} path rule)`);
+      reasons.push(`touches ${quote(hit)} (${level} path rule)`);
     }
   }
 
   const contract = paths.find((path) => CONTRACT.test(path));
   if (contract) {
     score += 3;
-    reasons.push(`changes a schema, migration or config contract (${contract})`);
+    reasons.push(`changes a schema, migration or config contract (${quote(contract)})`);
   }
 
   const lowPatterns = rules.filter((rule) => rule.level === 'low').flatMap((rule) => rule.match);
@@ -156,8 +159,9 @@ export interface LevelRequest {
   note?: string;
 }
 
-const LABEL = /^verdictqa:(low|medium|high)$/i;
-const DESCRIPTION_LINE = /^\s*VerdictQA:\s*(low|medium|high)\s*$/im;
+/** A label that asks for a level, such as `verdictqa:high`. */
+export const LEVEL_LABEL = /^verdictqa:(low|medium|high)$/i;
+const DESCRIPTION_LINE = /^[ \t]*VerdictQA:[ \t]*(low|medium|high)[ \t]*$/im;
 
 /** What the PR asks for: a comment wins over a label, a label over the description. */
 export function pickRequest(input: {
@@ -168,7 +172,7 @@ export function pickRequest(input: {
   if (input.comment) return { level: input.comment, source: 'comment' };
 
   const labelled = input.labels
-    .map((label) => LABEL.exec(label.trim())?.[1]?.toLowerCase() as Level | undefined)
+    .map((label) => LEVEL_LABEL.exec(label.trim())?.[1]?.toLowerCase() as Level | undefined)
     .filter((level): level is Level => level !== undefined);
   if (labelled.length > 0) {
     const level = labelled.reduce(higher);

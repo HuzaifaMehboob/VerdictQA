@@ -41,7 +41,7 @@ describe('levelLine', () => {
 
   it('does not ping anyone from a reason', () => {
     const line = levelLine({ ...base, score: 3, reasons: ['touches @octo/x.ts (high path rule)'] });
-    expect(line).not.toMatch(/@(?=octo)/);
+    expect(line).toContain('@​octo');
   });
 });
 

@@ -170,8 +170,8 @@ function ReviewCard({ review }: { review: ReviewItem }) {
             </Badge>
           )}
           {review.level && (
-            <Badge variant="outline">
-              Level {review.level.charAt(0).toUpperCase() + review.level.slice(1)}
+            <Badge variant="outline" className="capitalize">
+              Level {review.level}
             </Badge>
           )}
           <span className="text-xs text-muted-foreground tabular-nums">

@@ -64,7 +64,13 @@ describe('repoSettingsSchema', () => {
     const { review } = repoSettingsSchema.parse(old);
     expect(review).not.toHaveProperty('strictness');
     expect(review).not.toHaveProperty('maxInline');
-    expect(review.maxLevel).toBe('medium');
+    expect(review.maxLevel).toBe('high');
+  });
+
+  it('keeps an explicit maximum over an old strictness, and maps other old values to the default', () => {
+    const set = (review: object) => repoSettingsSchema.parse({ ...settings, review }).review;
+    expect(set({ strictness: 'high', maxLevel: 'low' }).maxLevel).toBe('low');
+    expect(set({ strictness: 'low' }).maxLevel).toBe('medium');
   });
 
   it('rejects a minimum level above the maximum, on the minimum field', () => {

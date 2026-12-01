@@ -98,7 +98,7 @@ describe('scoreRisk', () => {
     expect(result.score).toBe(5);
     expect(result.level).toBe('medium');
     expect(result.reasons).toContain(
-      'changes a schema, migration or config contract (db/migrations/0008.sql)',
+      'changes a schema, migration or config contract (`db/migrations/0008.sql`)',
     );
   });
 
@@ -106,7 +106,7 @@ describe('scoreRisk', () => {
     const result = scoreRisk(['src/auth/session.ts'], rules);
     expect(result.score).toBe(7);
     expect(result.level).toBe('high');
-    expect(result.reasons).toContain('touches src/auth/session.ts (high path rule)');
+    expect(result.reasons).toContain('touches `src/auth/session.ts` (high path rule)');
   });
 
   it('treats a low rule match as docs-like', () => {
@@ -117,7 +117,7 @@ describe('scoreRisk', () => {
   it('adds a medium path rule', () => {
     const result = scoreRisk(['src/api/a.ts'], rules);
     expect(result.score).toBe(4);
-    expect(result.reasons).toContain('touches src/api/a.ts (medium path rule)');
+    expect(result.reasons).toContain('touches `src/api/a.ts` (medium path rule)');
   });
 
   it('counts code files in the plural', () => {
@@ -175,6 +175,7 @@ describe('pickRequest', () => {
   });
   it('needs the line to hold only the request', () => {
     expect(pickRequest({ labels: [], description: 'VerdictQA: high please' })).toBeUndefined();
+    expect(pickRequest({ labels: [], description: 'VerdictQA:\nhigh' })).toBeUndefined();
   });
   it('uses the highest of two labels', () => {
     expect(pickRequest({ labels: ['verdictqa:low', 'verdictqa:high'], description: '' })).toEqual({
