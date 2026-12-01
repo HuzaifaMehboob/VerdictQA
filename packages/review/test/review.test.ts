@@ -617,6 +617,25 @@ describe('review settings (week 15)', () => {
     expect(verify).toContain(rules);
   });
 
+  it('counts a file reviewed at a higher strictness as unchanged, not one at a lower', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) => answer([]));
+    const at = (strictness: 'low' | 'medium' | 'high', previous?: Record<string, string>) =>
+      reviewDiff({
+        diff: DIFF,
+        title: 't',
+        ask,
+        model: 'm',
+        repoDir: '.',
+        strictness,
+        ...(previous && { previous: { fileHashes: previous } }),
+      });
+    const high = await at('high');
+    const low = await at('low');
+    ask.mockClear();
+    expect((await at('medium', high.fileHashes)).files).toEqual([]);
+    expect((await at('medium', low.fileHashes)).files).toHaveLength(3);
+  });
+
   it('reviews every file again when the rules or the strictness change', async () => {
     const ask = vi.fn(async (_request: AskClaudeRequest) => answer([]));
     const first = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });

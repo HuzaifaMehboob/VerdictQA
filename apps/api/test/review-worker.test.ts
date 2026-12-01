@@ -338,6 +338,32 @@ describe('reviewOnce', () => {
       expect(savedLevel(2)).toEqual({ level: 'high', levelSource: 'comment' });
     });
 
+    it('after a one-off High review, a push reviews only the file it touched', async () => {
+      withLevels({ maxLevel: 'high' });
+      const two = DIFF.replace(
+        'diff --git a/package-lock.json',
+        [
+          'diff --git a/src/other.js b/src/other.js',
+          '--- a/src/other.js',
+          '+++ b/src/other.js',
+          '@@ -1,1 +1,2 @@',
+          ' const a = 1;',
+          '+const b = 2;',
+          'diff --git a/package-lock.json',
+        ].join('\n'),
+      );
+      github.getPullDiff.mockResolvedValue(two);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment', level: 'high' });
+      await reviewOnce(store, deps);
+      claude.mockClear();
+      github.getPullDiff.mockResolvedValue(two.replace('const b = 2;', 'const b = 3;'));
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      const prompt = claude.mock.calls[0]![0].prompt;
+      expect(prompt).toContain('### src/other.js');
+      expect(prompt).not.toContain('### src/cart.js');
+    });
+
     it('reads path rules from the base commit and raises the level for a risky path', async () => {
       withLevels({ maxLevel: 'high' });
       github.getPullDiff.mockResolvedValue(DIFF.replaceAll('src/cart.js', 'src/auth/x.ts'));

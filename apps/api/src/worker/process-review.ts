@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { MAX_ATTEMPTS, type FinishReviewInput, type Review, type ReviewStore } from '@qa/db';
+import { MAX_ATTEMPTS, type Review, type ReviewStore } from '@qa/db';
 import {
   askClaude,
   findIssueKey,
@@ -10,7 +10,7 @@ import {
   type Ticket,
 } from '@qa/engine';
 import {
-  diffHash,
+  alreadyReviewed,
   enforcedFloor,
   gateFiles,
   inlineCommentBody,
@@ -23,7 +23,6 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
-  reviewSalt,
   reviewSection,
   scoreRisk,
   type CriterionRef,
@@ -118,15 +117,14 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   const rules = await deps.github.readFile(target, RULES_FILE);
   // Gate the diff once: the same files set the level and decide what is new to review.
   const gated = gateFiles(parseDiff(diff), settings.ignorePaths).files;
-  const { profile, info, finishLevel } = await resolveReviewLevel(
+  const { profile, info } = await resolveReviewLevel({
     review,
     pull,
     target,
-    gated.map((file) => file.path),
-    config,
-    deps,
-  );
-  const salt = reviewSalt(rules, profile.strictness);
+    paths: gated.map((file) => file.path),
+    settings: config.review,
+    github: deps.github,
+  });
   const previous = {
     fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
     findings: deps.reviews.postedFindings(review.repo, review.pr),
@@ -144,7 +142,8 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   try {
     // Only check the repo out when a file has changes not reviewed yet.
     const toReview = gated.filter(
-      (file) => previous.fileHashes?.[file.path] !== diffHash(file, salt),
+      (file) =>
+        !alreadyReviewed(file, previous.fileHashes?.[file.path], rules, profile.strictness),
     );
     if (toReview.length > 0) {
       await (deps.checkout ?? checkoutCommit)({
@@ -205,7 +204,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       usage: total,
       usageDetail: calls,
       confidence: result.confidence,
-      level: finishLevel,
+      level: info,
       fileHashes: result.fileHashes,
       findings: [
         ...result.inline.map((finding) => ({ ...finding, inline: true })),
@@ -233,19 +232,16 @@ export const RULES_FILE = '.verdictqa/rules.md';
  * the diff's risk. Path rules come from the base commit, so a PR cannot edit
  * the rules that review it. A bad config file is reported, never fatal.
  */
-async function resolveReviewLevel(
-  review: Review,
-  pull: PullRequestInfo,
-  target: PrTarget,
-  paths: string[],
-  config: ReviewDeps['config'],
-  deps: ReviewDeps,
-): Promise<{
-  profile: LevelProfile;
-  info: LevelInfo;
-  finishLevel: NonNullable<FinishReviewInput['level']>;
-}> {
-  const configText = await deps.github.readFile(
+async function resolveReviewLevel(options: {
+  review: Review;
+  pull: PullRequestInfo;
+  target: PrTarget;
+  paths: string[];
+  settings: RepoSettings['review'];
+  github: GitHubPort;
+}): Promise<{ profile: LevelProfile; info: LevelInfo }> {
+  const { review, pull, target, paths, settings, github } = options;
+  const configText = await github.readFile(
     { ...target, sha: pull.baseSha },
     LEVEL_CONFIG_FILE,
   );
@@ -259,7 +255,7 @@ async function resolveReviewLevel(
     }),
     auto: risk.level,
     floor: enforcedFloor(paths, rules),
-    settings: config.review,
+    settings,
   });
   const info: LevelInfo = {
     ...resolution,
@@ -270,12 +266,6 @@ async function resolveReviewLevel(
   return {
     profile: LEVEL_PROFILES[resolution.level],
     info,
-    finishLevel: {
-      level: resolution.level,
-      source: resolution.source,
-      score: risk.score,
-      reasons: risk.reasons,
-    },
   };
 }
 

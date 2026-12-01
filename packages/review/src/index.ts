@@ -34,7 +34,7 @@ export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
 export { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, RULES_LIMIT, rulesSection } from './prompt';
 export type { CriterionRef } from './prompt';
-export { DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
+export { alreadyReviewed, DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
 export type { ReviewDiffOptions, ReviewResult } from './review';
 export {
   parseVerdicts,
@@ -47,6 +47,7 @@ export type { Verified, VerifyOptions } from './verify';
 export {
   enforcedFloor,
   LEVEL_CONFIG_FILE,
+  LEVEL_LABEL,
   LEVEL_PROFILES,
   parsePathRules,
   pickRequest,

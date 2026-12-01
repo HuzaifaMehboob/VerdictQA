@@ -109,8 +109,8 @@ export async function reviewDiff({
   const gated = gateFiles(parseDiff(diff), ignorePaths);
   const salt = reviewSalt(rules, strictness);
   const hashes = new Map(gated.files.map((file) => [file.path, diffHash(file, salt)]));
-  const unchanged = gated.files.filter(
-    (file) => previous.fileHashes?.[file.path] === hashes.get(file.path),
+  const unchanged = gated.files.filter((file) =>
+    alreadyReviewed(file, previous.fileHashes?.[file.path], rules, strictness),
   );
   const changed = gated.files.filter((file) => !unchanged.includes(file));
   // Hashes stay on the whole diff; only the prompt leaves out className-only hunks.
@@ -225,4 +225,22 @@ export function reviewSalt(rules: string | undefined, strictness: Strictness): s
     strictness === 'medium' ? '' : strictness,
   ];
   return parts.filter(Boolean).join(':');
+}
+
+const STRICTNESS_ORDER: Strictness[] = ['low', 'medium', 'high'];
+
+/**
+ * Whether a file's diff was already reviewed, at this strictness or a higher
+ * one. A one-off High review must not make the next, Medium push start over.
+ */
+export function alreadyReviewed(
+  file: DiffFile,
+  previousHash: string | undefined,
+  rules: string | undefined,
+  strictness: Strictness,
+): boolean {
+  if (previousHash === undefined) return false;
+  return STRICTNESS_ORDER.slice(STRICTNESS_ORDER.indexOf(strictness)).some(
+    (level) => diffHash(file, reviewSalt(rules, level)) === previousHash,
+  );
 }
