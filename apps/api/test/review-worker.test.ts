@@ -12,6 +12,7 @@ import { testConfig } from './test-config';
 
 const REPO = 'acme/shop';
 const SHA = 'abcdef1234567890';
+const BASE_SHA = '0123456789abcdef';
 const DIFF = [
   'diff --git a/src/cart.js b/src/cart.js',
   '--- a/src/cart.js',
@@ -57,7 +58,9 @@ describe('reviewOnce', () => {
         title: 'Add tax',
         description: '',
         headSha: SHA,
+        baseSha: BASE_SHA,
         branch: 'feature/add-tax',
+        labels: [] as string[],
       })),
       getPullDiff: vi.fn(async () => DIFF),
       readFile: vi.fn(async () => undefined),
@@ -236,16 +239,15 @@ describe('reviewOnce', () => {
       expect(github.createReview).toHaveBeenCalledOnce();
     });
 
-    it('reads .verdictqa/rules.md and applies strictness, max inline and ignore paths', async () => {
+    it('reads .verdictqa/rules.md and applies ignore paths', async () => {
       github.readFile.mockResolvedValue('- Every TODO is a P1.');
-      withReview({ strictness: 'high', maxInline: 1, ignorePaths: ['package-lock.json'] });
+      withReview({ ignorePaths: ['package-lock.json'] });
       await reviewOnce(store, deps);
       expect(github.readFile).toHaveBeenCalledWith(
         expect.objectContaining({ sha: SHA }),
         '.verdictqa/rules.md',
       );
       expect(claude.mock.calls[0]![0].prompt).toContain('- Every TODO is a P1.');
-      expect(claude.mock.calls[0]![0].prompt).toContain('as P2');
       const review = github.createReview.mock.calls[0]![1];
       expect(review.comments).toHaveLength(1);
     });
@@ -270,6 +272,140 @@ describe('reviewOnce', () => {
       await reviewOnce(store, deps);
       // One call left: the review itself, no verifier.
       expect(claude).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('review levels', () => {
+    const pullWith = (labels: string[]) => ({
+      title: 'Add tax',
+      description: '',
+      headSha: SHA,
+      baseSha: BASE_SHA,
+      branch: 'feature/add-tax',
+      labels,
+    });
+    /** The saved level of review `id`, as the dashboard list shows it. */
+    const savedLevel = (id: number) => {
+      const saved = store.list({ repos: [REPO] }).reviews.find((r) => r.id === id);
+      return { level: saved?.level, levelSource: saved?.levelSource };
+    };
+    const withLevels = (review: Partial<LoadedConfig['review']>) => {
+      deps.config = { ...deps.config, review: { ...deps.config.review, ...review } };
+    };
+    const manyFindings = (severity: string, count: number) =>
+      claude.mockImplementation(async (request: AskClaudeRequest) =>
+        request.label === 'verify'
+          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          : answer(
+              Array.from({ length: count }, (_, index) => ({
+                path: 'src/cart.js',
+                line: 11 + (index % 2),
+                severity,
+                kind: 'logic-error',
+                title: `Finding ${index}`,
+                body: 'Something to look at.',
+              })),
+            ),
+      );
+
+    it('picks the level from the diff when nothing asks for one', async () => {
+      await reviewOnce(store, deps);
+      expect(claude.mock.calls[0]![0].model).toBe(testConfig.models.repair);
+      expect(github.createReview.mock.calls[0]![1].body).toContain(
+        'Level **Medium** · auto, score 2',
+      );
+      expect(savedLevel(1)).toEqual({ level: 'medium', levelSource: 'auto' });
+    });
+
+    it('runs a label request at that level', async () => {
+      github.getPullRequest.mockResolvedValue(pullWith(['verdictqa-review', 'verdictqa:low']));
+      await reviewOnce(store, deps);
+      expect(claude.mock.calls[0]![0].model).toBe(testConfig.models.parse);
+      expect(github.createReview.mock.calls[0]![1].body).toContain('requested via label');
+    });
+
+    it("runs a comment's request, with the stronger verifier", async () => {
+      withLevels({ maxLevel: 'high' });
+      await reviewOnce(store, deps); // the first review: no request
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment', level: 'high' });
+      claude.mockClear();
+      github.getPullDiff.mockResolvedValue(DIFF.replace('0.2', '0.3'));
+      await reviewOnce(store, deps);
+      expect(claude.mock.calls[1]![0]).toMatchObject({
+        label: 'verify',
+        model: testConfig.models.repair,
+      });
+      expect(savedLevel(2)).toEqual({ level: 'high', levelSource: 'comment' });
+    });
+
+    it('after a one-off High review, a push reviews only the file it touched', async () => {
+      withLevels({ maxLevel: 'high' });
+      const two = DIFF.replace(
+        'diff --git a/package-lock.json',
+        [
+          'diff --git a/src/other.js b/src/other.js',
+          '--- a/src/other.js',
+          '+++ b/src/other.js',
+          '@@ -1,1 +1,2 @@',
+          ' const a = 1;',
+          '+const b = 2;',
+          'diff --git a/package-lock.json',
+        ].join('\n'),
+      );
+      github.getPullDiff.mockResolvedValue(two);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment', level: 'high' });
+      await reviewOnce(store, deps);
+      claude.mockClear();
+      github.getPullDiff.mockResolvedValue(two.replace('const b = 2;', 'const b = 3;'));
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      const prompt = claude.mock.calls[0]![0].prompt;
+      expect(prompt).toContain('### src/other.js');
+      expect(prompt).not.toContain('### src/cart.js');
+    });
+
+    it('reads path rules from the base commit and raises the level for a risky path', async () => {
+      withLevels({ maxLevel: 'high' });
+      github.getPullDiff.mockResolvedValue(DIFF.replaceAll('src/cart.js', 'src/auth/x.ts'));
+      github.readFile.mockImplementation(async (target: { sha: string }, file: string) =>
+        file === '.verdictqa/config.yml' && target.sha === BASE_SHA
+          ? 'review:\n  paths:\n    - match: ["src/auth/**"]\n      level: high\n'
+          : undefined,
+      );
+      await reviewOnce(store, deps);
+      expect(github.readFile).toHaveBeenCalledWith(
+        expect.objectContaining({ sha: BASE_SHA }),
+        '.verdictqa/config.yml',
+      );
+      expect(github.readFile).not.toHaveBeenCalledWith(
+        expect.objectContaining({ sha: SHA }),
+        '.verdictqa/config.yml',
+      );
+      expect(savedLevel(1)).toEqual({ level: 'high', levelSource: 'auto' });
+    });
+
+    it('still posts the review when the config file is not valid, and says so', async () => {
+      github.readFile.mockImplementation(async (_target: unknown, file: string) =>
+        file === '.verdictqa/config.yml' ? 'review: [oops' : undefined,
+      );
+      await reviewOnce(store, deps);
+      expect(github.createReview.mock.calls[0]![1].body).toContain('is not valid');
+    });
+
+    it('a High review is strict: smaller issues (P2) go inline too', async () => {
+      withLevels({ maxLevel: 'high' });
+      github.getPullRequest.mockResolvedValue(pullWith(['verdictqa-review', 'verdictqa:high']));
+      manyFindings('P2', 2);
+      await reviewOnce(store, deps);
+      expect(claude.mock.calls[0]![0].prompt).toContain('as P2');
+      expect(github.createReview.mock.calls[0]![1].comments).toHaveLength(2);
+    });
+
+    it('a Low review posts at most 3 inline comments', async () => {
+      github.getPullRequest.mockResolvedValue(pullWith(['verdictqa-review', 'verdictqa:low']));
+      manyFindings('P0', 5);
+      await reviewOnce(store, deps);
+      expect(github.createReview.mock.calls[0]![1].comments).toHaveLength(3);
     });
   });
 
@@ -325,6 +461,8 @@ describe('reviewOnce', () => {
         title: 'PD-2: Delete item',
         description: '',
         headSha: SHA,
+        baseSha: BASE_SHA,
+        labels: [],
         branch: 'feature/delete',
       });
       deps.getTicket = vi.fn(async () => ({
@@ -361,6 +499,8 @@ describe('reviewOnce', () => {
         title: 'Add tax',
         description: '',
         headSha: 'final-sha',
+        baseSha: BASE_SHA,
+        labels: [],
         branch: 'feature/add-tax',
       });
       github.changedFiles.mockResolvedValue(['src/cart.js']);

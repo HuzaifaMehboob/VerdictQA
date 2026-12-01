@@ -108,6 +108,18 @@ export default function ReviewsPage() {
   );
 }
 
+/** Why a review ran at its level: the source, any cap or floor, and the auto score. */
+function levelWhy(review: ReviewItem) {
+  const [source = '', ...changes] = (review.levelSource ?? '').split('+');
+  let why = source === 'repo' ? 'repo maximum (auto off)' : source;
+  if (source === 'auto' && review.autoScore !== null) {
+    why += ` · score ${review.autoScore}: ${(review.autoReasons ?? []).join('; ')}`;
+  }
+  if (changes.includes('capped')) why += ' · capped at the repo maximum';
+  if (changes.includes('floor')) why += ' · raised to the floor';
+  return why;
+}
+
 function ReviewCard({ review }: { review: ReviewItem }) {
   const credits = useCredits();
   const bySeverity = (['P0', 'P1', 'P2'] as const)
@@ -135,6 +147,9 @@ function ReviewCard({ review }: { review: ReviewItem }) {
             <p className="truncate text-xs text-muted-foreground">
               {TRIGGER[review.trigger]} · {formatDate(review.createdAt)}
             </p>
+            {review.level && (
+              <p className="truncate text-xs text-muted-foreground">{levelWhy(review)}</p>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 pl-7 sm:pl-0">
@@ -152,6 +167,11 @@ function ReviewCard({ review }: { review: ReviewItem }) {
           {review.confidence !== null && (
             <Badge variant="outline" className="tabular-nums">
               Confidence {review.confidence}/5
+            </Badge>
+          )}
+          {review.level && (
+            <Badge variant="outline" className="capitalize">
+              Level {review.level}
             </Badge>
           )}
           <span className="text-xs text-muted-foreground tabular-nums">

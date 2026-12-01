@@ -20,14 +20,21 @@ export type {
   Severity,
   Strictness,
 } from './findings';
-export { inlineCommentBody, neutralize, REVIEW_MARKER, reviewBody, reviewSection } from './format';
-export type { ReviewBodyInput, ReviewSectionInput } from './format';
+export {
+  inlineCommentBody,
+  levelLine,
+  neutralize,
+  REVIEW_MARKER,
+  reviewBody,
+  reviewSection,
+} from './format';
+export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
 export { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, RULES_LIMIT, rulesSection } from './prompt';
 export type { CriterionRef } from './prompt';
-export { DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
+export { alreadyReviewed, DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
 export type { ReviewDiffOptions, ReviewResult } from './review';
 export {
   parseVerdicts,
@@ -37,3 +44,22 @@ export {
   VERIFY_SYSTEM,
 } from './verify';
 export type { Verified, VerifyOptions } from './verify';
+export {
+  enforcedFloor,
+  LEVEL_CONFIG_FILE,
+  LEVEL_LABEL,
+  LEVEL_PROFILES,
+  parsePathRules,
+  pickRequest,
+  resolveLevel,
+  scoreRisk,
+} from './level';
+export type {
+  LevelProfile,
+  LevelRequest,
+  LevelSettings,
+  PathRule,
+  RequestSource,
+  Resolution,
+  RiskScore,
+} from './level';

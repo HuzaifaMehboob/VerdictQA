@@ -119,6 +119,11 @@ export interface ReviewItem {
   headSha: string | null;
   summary: string | null;
   confidence: number | null;
+  /** How deep the review went, and why; all null for reviews from before levels. */
+  level: string | null;
+  levelSource: string | null;
+  autoScore: number | null;
+  autoReasons: string[] | null;
   reviewUrl: string | null;
   usage: { calls: number; costUsd: number } | null;
   error: string | null;

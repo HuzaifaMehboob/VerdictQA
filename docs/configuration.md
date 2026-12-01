@@ -1,10 +1,13 @@
 # Configuration
 
-VerdictQA reads settings from three places:
+VerdictQA reads settings from three places (plus two files in the reviewed repo, below):
 
 1. **`qa.config.yaml`**: models, limits, URLs and the Jira site. No secrets. Copy [`qa.config.example.yaml`](../qa.config.example.yaml).
 2. **Environment variables** (`.env`): secrets and where things run. Copy [`.env.example`](../.env.example). Docker Compose reads `.env` too.
-3. **Dashboard settings per repo**: override part of `qa.config.yaml` for one repo (see the end of this page).
+3. **Dashboard settings per repo**: override part of `qa.config.yaml` for one repo (see below).
+
+In the reviewed repo, `.verdictqa/rules.md` holds team review rules and
+`.verdictqa/config.yml` holds review path rules.
 
 ## `qa.config.yaml`
 
@@ -23,8 +26,10 @@ VerdictQA reads settings from three places:
 | `jira.email`             | (required) | The Atlassian account the API token belongs to.                                                                             |
 | `review.enabled`         | `true`     | Code review for the repo. A review still needs the repo switched on and a trigger.                                          |
 | `review.onPush`          | `true`     | Review new commits while the PR has the `verdictqa-review` label.                                                           |
-| `review.strictness`      | `medium`   | Which severities go inline: `low` P0 only, `medium` P0 and P1, `high` P0, P1 and P2. The rest are listed in the summary.    |
-| `review.maxInline`       | `10`       | Most inline comments per review (1 to 50).                                                                                  |
+| `review.maxLevel`        | `medium`   | Highest level a review may run at: `low`, `medium` or `high`.                                                               |
+| `review.minLevel`        | `low`      | Lowest level a review may run at. It must not be above `maxLevel`.                                                          |
+| `review.autoLevel`       | `true`     | Pick the level from the PR's size and risk. Off: use `maxLevel` when the PR asks for nothing.                               |
+| `review.allowPrRequests` | `true`     | Let a PR ask for a level with a label or comment.                                                                           |
 | `review.ignorePaths`     | `[]`       | Globs never reviewed, like .gitignore: `docs/**`, `*.sql`, `vendor/`.                                                       |
 | `review.monthlyCalls`    | none       | Most review model calls per calendar month for the repo. An explicit request past it is told why; a push stays quiet.       |
 
@@ -113,3 +118,30 @@ again. The first 8,000 characters are used. Example:
 - Every `parseInt` call without an explicit radix is a P1: always pass 10.
 - Database access goes through `src/db/`; a raw query anywhere else is a P1.
 ```
+
+## Review levels and path rules: `.verdictqa/config.yml`
+
+A YAML file in the reviewed repo that tells VerdictQA which paths need a
+careful review. It is read from the PR's **base** branch, so a PR cannot
+change the rules that review it. A broken file is reported in the review and
+ignored.
+
+```yaml
+review:
+  paths:
+    - match: ['src/auth/**', 'src/payments/**', 'db/migrations/**']
+      level: high
+      enforce: true
+    - match: ['src/api/**']
+      level: medium
+    - match: ['docs/**', '**/*.md', '**/*.test.ts']
+      level: low
+```
+
+- `match`: globs for the changed files. `level`: `low`, `medium` or `high`.
+- When several rules match, the highest level wins.
+- A rule alone only raises the automatic score. A PR that asks for a lower
+  level (label, description or comment) can still go lower.
+- `enforce: true` sets a floor: a matching PR is never reviewed below the
+  rule's level, whatever it asks for. The repo minimum level sets a floor too.
+- The repo maximum level always wins, even over an enforced rule.

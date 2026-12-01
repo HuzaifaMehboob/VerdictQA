@@ -194,6 +194,14 @@ export const reviews = sqliteTable('reviews', {
   usageCostUsd: real('usage_cost_usd'),
   /** Every model call of the review (step, model, tokens by kind, turns, cost), as JSON. */
   usageDetail: text('usage_detail', { mode: 'json' }).$type<ReviewCallUsage[]>(),
+  /** The level asked for in an `@verdictqa review <level>` comment, for this run only. */
+  requestedLevel: text('requested_level'),
+  /** The level the review ran at, and where it came from (auto, label, comment, ... plus +floor/+capped). */
+  level: text('level'),
+  levelSource: text('level_source'),
+  /** The risk score and reasons behind an automatic level. */
+  autoScore: integer('auto_score'),
+  autoReasons: text('auto_reasons', { mode: 'json' }).$type<string[]>(),
   error: text('error'),
   ...timestamps,
   updatedAt: text('updated_at').notNull(),

@@ -23,7 +23,15 @@ describe('repoSettingsSchema', () => {
   it('accepts valid settings, filling in review defaults for settings saved before week 15', () => {
     expect(repoSettingsSchema.parse(settings)).toEqual({
       ...settings,
-      review: { enabled: true, onPush: true, strictness: 'medium', maxInline: 10, ignorePaths: [] },
+      review: {
+        enabled: true,
+        onPush: true,
+        maxLevel: 'medium',
+        minLevel: 'low',
+        autoLevel: true,
+        allowPrRequests: true,
+        ignorePaths: [],
+      },
     });
   });
 
@@ -31,22 +39,48 @@ describe('repoSettingsSchema', () => {
     const review = {
       enabled: false,
       onPush: false,
-      strictness: 'high',
-      maxInline: 5,
+      maxLevel: 'high',
+      minLevel: 'medium',
+      autoLevel: false,
+      allowPrRequests: false,
       ignorePaths: ['docs/**'],
       monthlyCalls: 200,
     };
     expect(repoSettingsSchema.parse({ ...settings, review }).review).toEqual(review);
     const bad = repoSettingsSchema.safeParse({
       ...settings,
-      review: { strictness: 'extreme', maxInline: 0, ignorePaths: [' '], monthlyCalls: -1 },
+      review: { maxLevel: 'extreme', minLevel: 'none', ignorePaths: [' '], monthlyCalls: -1 },
     });
     expect(Object.keys(settingsErrors(bad.error!)).sort()).toEqual([
       'review.ignorePaths.0',
-      'review.maxInline',
+      'review.maxLevel',
+      'review.minLevel',
       'review.monthlyCalls',
-      'review.strictness',
     ]);
+  });
+
+  it('drops the strictness and maxInline saved before review levels', () => {
+    const old = { ...settings, review: { strictness: 'high', maxInline: 5 } };
+    const { review } = repoSettingsSchema.parse(old);
+    expect(review).not.toHaveProperty('strictness');
+    expect(review).not.toHaveProperty('maxInline');
+    expect(review.maxLevel).toBe('high');
+  });
+
+  it('keeps an explicit maximum over an old strictness, and maps other old values to the default', () => {
+    const set = (review: object) => repoSettingsSchema.parse({ ...settings, review }).review;
+    expect(set({ strictness: 'high', maxLevel: 'low' }).maxLevel).toBe('low');
+    expect(set({ strictness: 'low' }).maxLevel).toBe('medium');
+  });
+
+  it('rejects a minimum level above the maximum, on the minimum field', () => {
+    const result = repoSettingsSchema.safeParse({
+      ...settings,
+      review: { minLevel: 'high', maxLevel: 'medium' },
+    });
+    expect(settingsErrors(result.error!)).toEqual({
+      'review.minLevel': 'must not be above the maximum level',
+    });
   });
 
   it('gives a message per field for invalid settings', () => {

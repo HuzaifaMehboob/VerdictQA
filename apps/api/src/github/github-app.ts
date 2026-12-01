@@ -56,8 +56,12 @@ export interface PullRequestInfo {
   title: string;
   description: string;
   headSha: string;
+  /** The base branch's commit: path rules are read here, so a PR cannot edit its own rules. */
+  baseSha: string;
   /** The head branch, for finding a Jira key. */
   branch: string;
+  /** Label names, for `verdictqa:<level>` requests. */
+  labels: string[];
 }
 
 export interface NewPullReview {
@@ -129,7 +133,9 @@ export function createGitHub({
         title: data.title,
         description: data.body ?? '',
         headSha: data.head.sha,
+        baseSha: data.base.sha,
         branch: data.head.ref,
+        labels: data.labels.map((label) => label.name),
       };
     },
 

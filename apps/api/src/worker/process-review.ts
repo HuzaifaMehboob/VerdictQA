@@ -10,16 +10,24 @@ import {
   type Ticket,
 } from '@qa/engine';
 import {
-  diffHash,
+  alreadyReviewed,
+  enforcedFloor,
   gateFiles,
   inlineCommentBody,
+  LEVEL_CONFIG_FILE,
+  LEVEL_PROFILES,
+  parsePathRules,
   parseDiff,
+  pickRequest,
+  resolveLevel,
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
-  reviewSalt,
   reviewSection,
+  scoreRisk,
   type CriterionRef,
+  type LevelInfo,
+  type LevelProfile,
   type ReviewResult,
 } from '@qa/review';
 import { withRepoSettings, type LoadedConfig, type RepoSettings } from '@qa/shared';
@@ -56,9 +64,10 @@ export interface ReviewDeps {
  * post ONE GitHub review: inline comments on diff lines, the rest in the
  * summary. Files unchanged since the PR's last review and findings it
  * already posted are left out (week 14). The repo's review settings and its
- * `.verdictqa/rules.md` decide what is reviewed and how strictly (week 15).
- * The `repair` model (Sonnet) reviews and the `parse` model (Haiku) verifies,
- * within `usage.maxPerRun` calls and the repo's monthly budget.
+ * `.verdictqa/rules.md` decide what is reviewed (week 15). The review's level
+ * (Low, Medium or High) decides the models, strictness, inline cap and call
+ * limit; it comes from the repo's limits, the PR's request and the diff's risk.
+ * Calls stay within `usage.maxPerRun` and the repo's monthly budget.
  * Returns the review's URL, or undefined when nothing was posted.
  */
 export async function processReview(review: Review, deps: ReviewDeps): Promise<string | undefined> {
@@ -106,7 +115,16 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
 
   const diff = deps.mask(await deps.github.getPullDiff(review));
   const rules = await deps.github.readFile(target, RULES_FILE);
-  const salt = reviewSalt(rules, settings.strictness);
+  // Gate the diff once: the same files set the level and decide what is new to review.
+  const gated = gateFiles(parseDiff(diff), settings.ignorePaths).files;
+  const { profile, info } = await resolveReviewLevel({
+    review,
+    pull,
+    target,
+    paths: gated.map((file) => file.path),
+    settings: config.review,
+    github: deps.github,
+  });
   const previous = {
     fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
     findings: deps.reviews.postedFindings(review.repo, review.pr),
@@ -123,8 +141,8 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   const usage = new UsageMeter(config.usage.maxPerRun);
   try {
     // Only check the repo out when a file has changes not reviewed yet.
-    const toReview = gateFiles(parseDiff(diff), settings.ignorePaths).files.filter(
-      (file) => previous.fileHashes?.[file.path] !== diffHash(file, salt),
+    const toReview = gated.filter(
+      (file) => !alreadyReviewed(file, previous.fileHashes?.[file.path], rules, profile.strictness),
     );
     if (toReview.length > 0) {
       await (deps.checkout ?? checkoutCommit)({
@@ -141,11 +159,11 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       title: pull.title,
       description: pull.description,
       ask: usage.wrap(call),
-      model: config.models.repair,
-      verifyModel: config.models.parse,
-      maxCalls: Math.min(config.usage.maxPerRun, left),
-      maxInline: settings.maxInline,
-      strictness: settings.strictness,
+      model: config.models[profile.model],
+      verifyModel: config.models[profile.verifyModel],
+      maxCalls: Math.min(profile.maxCalls, config.usage.maxPerRun, left),
+      maxInline: profile.maxInline,
+      strictness: profile.strictness,
       ignorePaths: settings.ignorePaths,
       rules,
       ...(criteria && { criteria }),
@@ -167,6 +185,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       reviewedFiles: result.files.length,
       unchangedFiles: result.unchanged.length,
       sha: pull.headSha,
+      level: info,
     });
     const reviewUrl = await deps.github.createReview(target, {
       body,
@@ -184,6 +203,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       usage: total,
       usageDetail: calls,
       confidence: result.confidence,
+      level: info,
       fileHashes: result.fileHashes,
       findings: [
         ...result.inline.map((finding) => ({ ...finding, inline: true })),
@@ -194,7 +214,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       `review ${review.id}: ${result.inline.length} inline, ${result.general.length} in summary, ${total.calls} model call(s)`,
     );
     // The review is posted: what follows must never fail the job (a retry would post it twice).
-    await afterReview(review, target, reviewUrl, result, deps).catch((error: Error) =>
+    await afterReview(review, target, reviewUrl, result, info, deps).catch((error: Error) =>
       log(`review ${review.id}: follow-up step failed: ${error.message}`),
     );
     return reviewUrl;
@@ -205,6 +225,45 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
 
 /** The team's review rules, read from the PR's head commit. */
 export const RULES_FILE = '.verdictqa/rules.md';
+
+/**
+ * Works out the review's level from the repo's limits, the PR's request and
+ * the diff's risk. Path rules come from the base commit, so a PR cannot edit
+ * the rules that review it. A bad config file is reported, never fatal.
+ */
+async function resolveReviewLevel(options: {
+  review: Review;
+  pull: PullRequestInfo;
+  target: PrTarget;
+  paths: string[];
+  settings: RepoSettings['review'];
+  github: GitHubPort;
+}): Promise<{ profile: LevelProfile; info: LevelInfo }> {
+  const { review, pull, target, paths, settings, github } = options;
+  const configText = await github.readFile({ ...target, sha: pull.baseSha }, LEVEL_CONFIG_FILE);
+  const { rules, error } = parsePathRules(configText);
+  const risk = scoreRisk(paths, rules);
+  const resolution = resolveLevel({
+    request: pickRequest({
+      ...(review.requestedLevel && { comment: review.requestedLevel }),
+      labels: pull.labels,
+      description: pull.description,
+    }),
+    auto: risk.level,
+    floor: enforcedFloor(paths, rules),
+    settings,
+  });
+  const info: LevelInfo = {
+    ...resolution,
+    score: risk.score,
+    reasons: risk.reasons,
+    notes: error ? [...resolution.notes, error] : resolution.notes,
+  };
+  return {
+    profile: LEVEL_PROFILES[resolution.level],
+    info,
+  };
+}
 
 /** The linked Jira ticket's criteria (key from the branch, then the title), if any. */
 async function ticketCriteria(
@@ -235,6 +294,7 @@ async function afterReview(
   target: PrTarget,
   reviewUrl: string,
   result: ReviewResult,
+  level: LevelInfo,
   deps: ReviewDeps,
 ): Promise<void> {
   const reviewId = Number(/pullrequestreview-(\d+)/.exec(reviewUrl)?.[1]);
@@ -252,7 +312,7 @@ async function afterReview(
 
   await deps.github.upsertComment(
     target,
-    `${REVIEW_SECTION_MARKER}\n${reviewSection({ ...result, reviewUrl, sha: target.sha })}`,
+    `${REVIEW_SECTION_MARKER}\n${reviewSection({ ...result, reviewUrl, sha: target.sha, level })}`,
   );
 
   const serious = [...result.inline, ...result.general].filter((f) => f.severity !== 'P2').length;

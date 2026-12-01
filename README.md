@@ -86,13 +86,36 @@ look), with one-click suggestions where the fix fits on the line. While the
 label is on, each push is reviewed again, but only the files that changed.
 
 - **Context beyond the diff:** the reviewer reads the PR's checkout with read-only tools (Read, Grep, Glob), so it can catch a change that breaks a caller in another file. It never runs code or changes files.
-- **Few, right comments:** a second, cheaper call (the `parse` model, Haiku) checks every finding against the code and drops what it can't confirm. Only P0 and P1 go inline, at most 10; the rest are listed in the summary. A finding already posted on the PR is never repeated.
-- **Cost:** lockfiles, build output, snapshots, binaries and deleted files are skipped before any model call, and so are files unchanged since the PR's last review. Re-reviewing an unchanged PR makes no call, and a push that changed nothing new posts nothing. A review is usually one Sonnet call (the `repair` model) plus one Haiku check, within `usage.maxPerRun`.
+- **Few, right comments:** a second, cheaper call (the `parse` model, Haiku) checks every finding against the code and drops what it can't confirm. At the default Medium level only P0 and P1 go inline, at most 10; the rest are listed in the summary. A finding already posted on the PR is never repeated.
+- **Cost:** lockfiles, build output, snapshots, binaries and deleted files are skipped before any model call, and so are files unchanged since the PR's last review. Re-reviewing an unchanged PR makes no call, and a push that changed nothing new posts nothing. At the default Medium level a review is usually one Sonnet call (the `repair` model) plus one Haiku check, within `usage.maxPerRun`.
 - **Safety:** secrets are masked in the diff, the answer is checked against a schema before anything is posted, and model text cannot @mention anyone. Bots never trigger a review.
 - **One comment and a check:** the QA results and a code review summary (counts, merge confidence, which Jira acceptance criteria the diff touches) share **one** PR comment, each part updated on its own. An advisory **VerdictQA review** Check Run is added when the GitHub App has the **Checks: Read & write** permission (it never fails a merge by itself).
 - **Learns from 👍/👎:** react to an inline comment. Reactions are read before each review of the repo; a kind of finding (e.g. `missing-await`) with more 👎 than 👍 is turned off for the repo, also under another label. When a PR closes, VerdictQA records which findings were addressed (their file changed later in the PR).
-- **Team rules and settings:** put rules in `.verdictqa/rules.md` in the repo (both the reviewer and the verifier apply them). Per repo, the dashboard sets strictness, inline comments per review, ignore paths, reviews on push and a monthly call budget ([configuration](docs/configuration.md)). The **Reviews** page lists every review with its findings.
+- **Team rules and settings:** put rules in `.verdictqa/rules.md` in the repo (both the reviewer and the verifier apply them). Per repo, the dashboard sets review levels (maximum, minimum, auto), ignore paths, reviews on push and a monthly call budget ([configuration](docs/configuration.md)). The **Reviews** page lists every review with its findings.
 - **Setup:** the repo must be switched on in the dashboard. Create the label with `gh label create verdictqa-review`. For the comment trigger, subscribe the GitHub App to **Issue comment** events (App settings → Permissions & events).
+
+### Review levels
+
+Every review runs at one of three levels:
+
+| Level  | Reviewer + verifier | Inline comments | Max inline | Max model calls |
+| ------ | ------------------- | --------------- | ---------- | --------------- |
+| Low    | Haiku + Haiku       | P0              | 3          | 2               |
+| Medium | Sonnet + Haiku      | P0, P1          | 10         | 10              |
+| High   | Sonnet + Sonnet     | P0, P1, P2      | 50         | 25              |
+
+Calls are also capped by `usage.maxPerRun` and the monthly budget. Ask for a
+level in one of three ways:
+
+- a label: `verdictqa:high`
+- a line in the PR description: `VerdictQA: high`
+- a comment: `@verdictqa review high` (for that one review)
+
+With no request, VerdictQA scores the change: docs, tests and styles only
+means Low, code means Medium, and a path matching a high rule in
+`.verdictqa/config.yml` means High. The repo maximum always wins, and a
+repo minimum or an enforced path rule sets a floor
+([configuration](docs/configuration.md#review-levels-and-path-rules-verdictqaconfigyml)).
 
 ## Use
 

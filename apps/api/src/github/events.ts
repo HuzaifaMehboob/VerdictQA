@@ -1,4 +1,6 @@
 import { findIssueKey } from '@qa/engine';
+import { LEVEL_LABEL } from '@qa/review';
+import type { Level } from '@qa/shared/settings';
 import { z } from 'zod';
 
 /**
@@ -15,7 +17,7 @@ import { z } from 'zod';
 
 export const READY_LABEL = 'ready-for-qa';
 export const REVIEW_LABEL = 'verdictqa-review';
-const REVIEW_COMMAND = /(^|\s)@verdictqa\s+review\b/i;
+const REVIEW_COMMAND = /(^|\s)@verdictqa\s+review(?:\s+(low|medium|high))?\b/i;
 
 export interface QueuedRun {
   /** Missing when neither the branch nor the title has a Jira key. */
@@ -39,6 +41,8 @@ export interface QueuedReview {
   installationId: number;
   /** 'closed' records team feedback (reactions, addressed findings); it posts nothing. */
   trigger: 'label' | 'comment' | 'push' | 'closed';
+  /** The level asked for in an `@verdictqa review <level>` comment; applies to this run only. */
+  level?: Level;
 }
 
 export type EventDecision = { kind: 'queue'; run: QueuedRun } | { kind: 'ignore'; reason: string };
@@ -77,9 +81,9 @@ function decideComment(payload: unknown): ReviewDecision {
   if (!issue.pull_request) return { kind: 'ignore', reason: 'comment on an issue, not a PR' };
   // Bots (including VerdictQA itself) never trigger a review.
   if (comment.user.type === 'Bot') return { kind: 'ignore', reason: 'comment by a bot' };
-  if (!REVIEW_COMMAND.test(comment.body ?? '')) {
-    return { kind: 'ignore', reason: 'comment does not ask for a review' };
-  }
+  const command = REVIEW_COMMAND.exec(comment.body ?? '');
+  if (!command) return { kind: 'ignore', reason: 'comment does not ask for a review' };
+  const level = command[2]?.toLowerCase() as Level | undefined;
   return {
     kind: 'review',
     review: {
@@ -87,6 +91,7 @@ function decideComment(payload: unknown): ReviewDecision {
       pr: issue.number,
       installationId: installation.id,
       trigger: 'comment',
+      ...(level && { level }),
     },
   };
 }
@@ -101,8 +106,12 @@ export function decideReview(event: string, payload: unknown): ReviewDecision {
   const { action, label, installation, repository, pull_request: pr } = parsed.data;
 
   let trigger: QueuedReview['trigger'];
+  const hasReviewLabel = pr.labels.some((l) => l.name === REVIEW_LABEL);
   if (action === 'labeled' && label?.name === REVIEW_LABEL) trigger = 'label';
-  else if (action === 'synchronize' && pr.labels.some((l) => l.name === REVIEW_LABEL)) {
+  // A level label added to a PR already marked for review asks for a fresh review.
+  else if (action === 'labeled' && LEVEL_LABEL.test(label?.name ?? '') && hasReviewLabel) {
+    trigger = 'label';
+  } else if (action === 'synchronize' && hasReviewLabel) {
     trigger = 'push';
   } else if (action === 'closed') {
     trigger = 'closed';

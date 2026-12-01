@@ -3,7 +3,8 @@
 import {
   repoSettingsSchema,
   settingsErrors,
-  STRICTNESS,
+  LEVELS,
+  type Level,
   type RepoSettings,
 } from '@qa/shared/settings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -52,18 +53,14 @@ type Form = Record<(typeof STEPS)[number]['key'], string> & {
   smokePages: string;
   reviewEnabled: boolean;
   reviewOnPush: boolean;
-  strictness: string;
-  maxInline: string;
+  maxLevel: Level;
+  minLevel: Level;
+  autoLevel: boolean;
+  allowPrRequests: boolean;
   ignorePaths: string;
   /** Empty = no monthly limit. */
   monthlyCalls: string;
 };
-
-const STRICTNESS_HINT = {
-  low: 'only P0 inline',
-  medium: 'P0 and P1 inline',
-  high: 'P0, P1 and P2 inline',
-} as const;
 
 const toForm = (s: RepoSettings): Form => ({
   ...s.models,
@@ -73,8 +70,10 @@ const toForm = (s: RepoSettings): Form => ({
   smokePages: s.smoke.pages.join('\n'),
   reviewEnabled: s.review.enabled,
   reviewOnPush: s.review.onPush,
-  strictness: s.review.strictness,
-  maxInline: String(s.review.maxInline),
+  maxLevel: s.review.maxLevel,
+  minLevel: s.review.minLevel,
+  autoLevel: s.review.autoLevel,
+  allowPrRequests: s.review.allowPrRequests,
   ignorePaths: s.review.ignorePaths.join('\n'),
   monthlyCalls: s.review.monthlyCalls === undefined ? '' : String(s.review.monthlyCalls),
 });
@@ -96,8 +95,10 @@ const fromForm = (f: Form) => ({
   review: {
     enabled: f.reviewEnabled,
     onPush: f.reviewOnPush,
-    strictness: f.strictness,
-    maxInline: Number(f.maxInline),
+    maxLevel: f.maxLevel,
+    minLevel: f.minLevel,
+    autoLevel: f.autoLevel,
+    allowPrRequests: f.allowPrRequests,
     ignorePaths: lines(f.ignorePaths),
     ...(f.monthlyCalls.trim() && { monthlyCalls: Number(f.monthlyCalls) }),
   },
@@ -346,17 +347,17 @@ function SettingsForm({ repo }: { repo: string }) {
           </SwitchField>
           <div className="grid gap-5 sm:grid-cols-2">
             <Field
-              label="Strictness"
-              hint={STRICTNESS_HINT[form.strictness as keyof typeof STRICTNESS_HINT]}
-              error={error('review.strictness')}
+              label="Maximum level"
+              hint="VerdictQA never reviews above this level"
+              error={error('review.maxLevel')}
             >
               {(props) => (
-                <Select value={form.strictness} onValueChange={set('strictness')}>
+                <Select value={form.maxLevel} onValueChange={set('maxLevel')}>
                   <SelectTrigger {...props}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {STRICTNESS.map((level) => (
+                    {LEVELS.map((level) => (
                       <SelectItem key={level} value={level} className="capitalize">
                         {level}
                       </SelectItem>
@@ -366,20 +367,23 @@ function SettingsForm({ repo }: { repo: string }) {
               )}
             </Field>
             <Field
-              label="Inline comments per review"
-              hint="The rest are listed in the summary."
-              error={error('review.maxInline')}
+              label="Minimum level"
+              hint="VerdictQA never reviews below this level"
+              error={error('review.minLevel')}
             >
               {(props) => (
-                <Input
-                  {...props}
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={50}
-                  value={form.maxInline}
-                  onChange={(e) => set('maxInline')(e.target.value)}
-                />
+                <Select value={form.minLevel} onValueChange={set('minLevel')}>
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LEVELS.map((level) => (
+                      <SelectItem key={level} value={level} className="capitalize">
+                        {level}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
             </Field>
             <Field
@@ -400,6 +404,23 @@ function SettingsForm({ repo }: { repo: string }) {
               )}
             </Field>
           </div>
+          <SwitchField label="Auto level" hint="Off: use the maximum when the PR asks for nothing.">
+            {(props) => (
+              <Switch {...props} checked={form.autoLevel} onCheckedChange={set('autoLevel')} />
+            )}
+          </SwitchField>
+          <SwitchField
+            label="Allow PR requests"
+            hint="A label or comment on the PR can ask for a level."
+          >
+            {(props) => (
+              <Switch
+                {...props}
+                checked={form.allowPrRequests}
+                onCheckedChange={set('allowPrRequests')}
+              />
+            )}
+          </SwitchField>
           <Field
             label="Ignore paths"
             hint="One glob per line, e.g. docs/** or *.sql. Never reviewed."
