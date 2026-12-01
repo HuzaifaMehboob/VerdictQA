@@ -1,10 +1,13 @@
 # Configuration
 
-VerdictQA reads settings from three places:
+VerdictQA reads settings from three places (plus two files in the reviewed repo, below):
 
 1. **`qa.config.yaml`**: models, limits, URLs and the Jira site. No secrets. Copy [`qa.config.example.yaml`](../qa.config.example.yaml).
 2. **Environment variables** (`.env`): secrets and where things run. Copy [`.env.example`](../.env.example). Docker Compose reads `.env` too.
-3. **Dashboard settings per repo**: override part of `qa.config.yaml` for one repo (see the end of this page).
+3. **Dashboard settings per repo**: override part of `qa.config.yaml` for one repo (see below).
+
+In the reviewed repo, `.verdictqa/rules.md` holds team review rules and
+`.verdictqa/config.yml` holds review path rules.
 
 ## `qa.config.yaml`
 
@@ -115,3 +118,30 @@ again. The first 8,000 characters are used. Example:
 - Every `parseInt` call without an explicit radix is a P1: always pass 10.
 - Database access goes through `src/db/`; a raw query anywhere else is a P1.
 ```
+
+## Review levels and path rules: `.verdictqa/config.yml`
+
+A YAML file in the reviewed repo that tells VerdictQA which paths need a
+careful review. It is read from the PR's **base** branch, so a PR cannot
+change the rules that review it. A broken file is reported in the review and
+ignored.
+
+```yaml
+review:
+  paths:
+    - match: ['src/auth/**', 'src/payments/**', 'db/migrations/**']
+      level: high
+      enforce: true
+    - match: ['src/api/**']
+      level: medium
+    - match: ['docs/**', '**/*.md', '**/*.test.ts']
+      level: low
+```
+
+- `match`: globs for the changed files. `level`: `low`, `medium` or `high`.
+- When several rules match, the highest level wins.
+- A rule alone only raises the automatic score. A PR that asks for a lower
+  level (label, description or comment) can still go lower.
+- `enforce: true` sets a floor: a matching PR is never reviewed below the
+  rule's level, whatever it asks for. The repo minimum level sets a floor too.
+- The repo maximum level always wins, even over an enforced rule.
