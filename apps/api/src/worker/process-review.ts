@@ -142,8 +142,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   try {
     // Only check the repo out when a file has changes not reviewed yet.
     const toReview = gated.filter(
-      (file) =>
-        !alreadyReviewed(file, previous.fileHashes?.[file.path], rules, profile.strictness),
+      (file) => !alreadyReviewed(file, previous.fileHashes?.[file.path], rules, profile.strictness),
     );
     if (toReview.length > 0) {
       await (deps.checkout ?? checkoutCommit)({
@@ -241,10 +240,7 @@ async function resolveReviewLevel(options: {
   github: GitHubPort;
 }): Promise<{ profile: LevelProfile; info: LevelInfo }> {
   const { review, pull, target, paths, settings, github } = options;
-  const configText = await github.readFile(
-    { ...target, sha: pull.baseSha },
-    LEVEL_CONFIG_FILE,
-  );
+  const configText = await github.readFile({ ...target, sha: pull.baseSha }, LEVEL_CONFIG_FILE);
   const { rules, error } = parsePathRules(configText);
   const risk = scoreRisk(paths, rules);
   const resolution = resolveLevel({
