@@ -28,6 +28,13 @@ describe('ReviewStore', () => {
   it('does not queue the same PR twice while one is waiting', () => {
     const first = store.add(review);
     expect(store.add({ ...review, trigger: 'comment' }).id).toBe(first.id);
+    // A comment or label takes over a waiting push, and a push never replaces either.
+    expect(store.get(first.id)?.trigger).toBe('label');
+    store.add({ ...review, trigger: 'push' });
+    expect(store.get(first.id)?.trigger).toBe('label');
+    const pushed = store.add({ ...review, pr: 12, trigger: 'push' });
+    store.add({ ...review, pr: 12, trigger: 'label' });
+    expect(store.get(pushed.id)?.trigger).toBe('label');
     store.takeNext();
     // Once running, a new request queues a fresh review.
     expect(store.add(review).id).not.toBe(first.id);

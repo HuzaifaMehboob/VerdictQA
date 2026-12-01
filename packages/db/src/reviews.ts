@@ -122,7 +122,7 @@ export class ReviewStore {
   add(review: NewReview): Review {
     const repoId = upsertRepo(this.db, review.repo, review.installationId);
     const waiting = this.db
-      .select({ id: reviews.id })
+      .select({ id: reviews.id, trigger: reviews.trigger })
       .from(reviews)
       .where(
         and(eq(reviews.repoId, repoId), eq(reviews.pr, review.pr), eq(reviews.status, 'queued')),
@@ -130,10 +130,16 @@ export class ReviewStore {
       .get();
     if (waiting) {
       // A new level request replaces the old one; a request without one leaves it.
-      if (review.level) {
+      // A comment or label also takes over a waiting push: the worker treats those as explicit.
+      const explicit = review.trigger === 'comment' || review.trigger === 'label';
+      const set = {
+        ...(review.level && { requestedLevel: review.level }),
+        ...(explicit && waiting.trigger === 'push' && { trigger: review.trigger }),
+      };
+      if (Object.keys(set).length > 0) {
         this.db
           .update(reviews)
-          .set({ requestedLevel: review.level, updatedAt: now() })
+          .set({ ...set, updatedAt: now() })
           .where(eq(reviews.id, waiting.id))
           .run();
       }
