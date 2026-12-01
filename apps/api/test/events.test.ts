@@ -137,6 +137,41 @@ describe('decideEvent', () => {
     expect(decideReview('issue_comment', comment({ action: 'edited' })).kind).toBe('ignore');
   });
 
+  it('takes the level from an "@verdictqa review <level>" comment', () => {
+    const comment = (body: string) => ({
+      action: 'created',
+      installation: { id: 4242 },
+      repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
+      issue: { number: 7, pull_request: { url: 'x' } },
+      comment: { body, user: { type: 'User' } },
+    });
+    expect(decideReview('issue_comment', comment('@verdictqa review high'))).toMatchObject({
+      kind: 'review',
+      review: { trigger: 'comment', level: 'high' },
+    });
+    const plain = decideReview('issue_comment', comment('@verdictqa review'));
+    expect(plain.kind === 'review' && plain.review).not.toHaveProperty('level');
+    // An unknown level still asks for a review, at the automatic level.
+    const unknown = decideReview('issue_comment', comment('@verdictqa review extreme'));
+    expect(unknown).toMatchObject({ kind: 'review', review: { trigger: 'comment' } });
+    expect(unknown.kind === 'review' && unknown.review).not.toHaveProperty('level');
+  });
+
+  it('queues a review for a verdictqa:<level> label only on a PR with the review label', () => {
+    expect(
+      decideReview(
+        'pull_request',
+        pullRequest({ label: 'verdictqa:high', labels: [REVIEW_LABEL, 'verdictqa:high'] }),
+      ),
+    ).toMatchObject({ kind: 'review', review: { trigger: 'label' } });
+    expect(
+      decideReview(
+        'pull_request',
+        pullRequest({ label: 'verdictqa:high', labels: ['verdictqa:high'] }),
+      ),
+    ).toMatchObject({ kind: 'ignore' });
+  });
+
   it('ignores other actions, other events and odd payloads', () => {
     expect(decideEvent('pull_request', pullRequest({ action: 'opened' }))).toMatchObject({
       kind: 'ignore',
