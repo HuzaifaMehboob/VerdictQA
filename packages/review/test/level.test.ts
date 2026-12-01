@@ -7,7 +7,7 @@ import {
   resolveLevel,
   scoreRisk,
 } from '../src/level';
-import type { LevelSettings } from '../src/level';
+import type { LevelSettings, PathRule } from '../src/level';
 
 const CONFIG = `
 review:
@@ -114,6 +114,27 @@ describe('scoreRisk', () => {
     expect(scoreRisk(['src/x.stories.tsx'], low).score).toBe(-3);
   });
 
+  it('adds a medium path rule', () => {
+    const result = scoreRisk(['src/api/a.ts'], rules);
+    expect(result.score).toBe(4);
+    expect(result.reasons).toContain('touches src/api/a.ts (medium path rule)');
+  });
+
+  it('counts code files in the plural', () => {
+    expect(scoreRisk(['src/a.ts', 'src/b.ts'], []).reasons).toEqual(['changes code in 2 files']);
+  });
+
+  it('keeps a contract file from counting as docs', () => {
+    const result = scoreRisk(['openapi.yaml'], []);
+    expect(result.score).toBe(5);
+    expect(result.level).toBe('medium');
+  });
+
+  it('does not treat openapi in a source name as a contract', () => {
+    const result = scoreRisk(['src/openapi-client.ts'], []);
+    expect(result.score).toBe(2);
+  });
+
   it('handles an empty list', () => {
     expect(scoreRisk([], [])).toEqual({ score: 0, level: 'low', reasons: ['nothing to review'] });
   });
@@ -122,6 +143,13 @@ describe('scoreRisk', () => {
 describe('enforcedFloor', () => {
   it('returns the level of an enforced rule', () => {
     expect(enforcedFloor(['src/auth/a.ts'], rules)).toBe('high');
+  });
+  it('takes the highest of two enforced rules', () => {
+    const two: PathRule[] = [
+      { match: ['a/**'], level: 'medium', enforce: true },
+      { match: ['b/**'], level: 'high', enforce: true },
+    ];
+    expect(enforcedFloor(['a/x.ts', 'b/y.ts'], two)).toBe('high');
   });
   it('ignores rules that are not enforced', () => {
     expect(enforcedFloor(['src/api/a.ts'], rules)).toBeUndefined();
@@ -222,6 +250,14 @@ describe('resolveLevel', () => {
       source: 'repo',
       notes: [],
     });
+  });
+  it('records the request when it is not capped', () => {
+    const result = resolveLevel({
+      request: { level: 'medium', source: 'comment' },
+      auto: 'low',
+      settings,
+    });
+    expect(result).toEqual({ level: 'medium', source: 'comment', requested: 'medium', notes: [] });
   });
   it('copies the request note first', () => {
     const result = resolveLevel({

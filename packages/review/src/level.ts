@@ -100,7 +100,7 @@ export interface RiskScore {
 
 /** Migrations, schemas, env files and API contracts: a slip here reaches every caller. */
 const CONTRACT =
-  /(^|\/)(migrations?)\/|\.sql$|(^|\/)schema\.[a-z]+$|(^|\/)\.env|openapi|swagger|\.proto$|\.graphql$/i;
+  /(^|\/)(migrations?)\/|\.sql$|(^|\/)schema\.[a-z]+$|(^|\/)\.env|(^|\/)(openapi|swagger)[^/]*\.(ya?ml|json)$|\.proto$|\.graphql$/i;
 
 /** Picks an automatic level from the changed paths. Each signal counts once. */
 export function scoreRisk(paths: string[], rules: PathRule[]): RiskScore {
@@ -124,7 +124,9 @@ export function scoreRisk(paths: string[], rules: PathRule[]): RiskScore {
   }
 
   const lowPatterns = rules.filter((rule) => rule.level === 'low').flatMap((rule) => rule.match);
-  const code = paths.filter((path) => !LOW_PRIORITY.test(path) && !matchesAny(path, lowPatterns));
+  const code = paths.filter(
+    (path) => CONTRACT.test(path) || (!LOW_PRIORITY.test(path) && !matchesAny(path, lowPatterns)),
+  );
   if (code.length > 0) {
     score += 2;
     reasons.push(`changes code in ${code.length} ${code.length === 1 ? 'file' : 'files'}`);
@@ -212,14 +214,14 @@ export function resolveLevel(input: {
   let requested: Level | undefined;
 
   if (input.request && settings.allowPrRequests) {
-    ({ level, source } = { level: input.request.level, source: input.request.source });
+    level = input.request.level;
+    source = input.request.source;
     requested = level;
     if (input.request.note) notes.push(input.request.note);
   } else {
     if (input.request) notes.push('PR requests are off in the repo settings');
-    ({ level, source } = settings.autoLevel
-      ? { level: input.auto, source: 'auto' }
-      : { level: settings.maxLevel, source: 'repo' });
+    level = settings.autoLevel ? input.auto : settings.maxLevel;
+    source = settings.autoLevel ? 'auto' : 'repo';
   }
 
   const floor = input.floor ? higher(settings.minLevel, input.floor) : settings.minLevel;
