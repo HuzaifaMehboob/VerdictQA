@@ -236,16 +236,15 @@ describe('reviewOnce', () => {
       expect(github.createReview).toHaveBeenCalledOnce();
     });
 
-    it('reads .verdictqa/rules.md and applies strictness, max inline and ignore paths', async () => {
+    it('reads .verdictqa/rules.md and applies ignore paths', async () => {
       github.readFile.mockResolvedValue('- Every TODO is a P1.');
-      withReview({ strictness: 'high', maxInline: 1, ignorePaths: ['package-lock.json'] });
+      withReview({ ignorePaths: ['package-lock.json'] });
       await reviewOnce(store, deps);
       expect(github.readFile).toHaveBeenCalledWith(
         expect.objectContaining({ sha: SHA }),
         '.verdictqa/rules.md',
       );
       expect(claude.mock.calls[0]![0].prompt).toContain('- Every TODO is a P1.');
-      expect(claude.mock.calls[0]![0].prompt).toContain('as P2');
       const review = github.createReview.mock.calls[0]![1];
       expect(review.comments).toHaveLength(1);
     });

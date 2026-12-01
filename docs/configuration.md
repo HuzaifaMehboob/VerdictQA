@@ -23,8 +23,10 @@ VerdictQA reads settings from three places:
 | `jira.email`             | (required) | The Atlassian account the API token belongs to.                                                                             |
 | `review.enabled`         | `true`     | Code review for the repo. A review still needs the repo switched on and a trigger.                                          |
 | `review.onPush`          | `true`     | Review new commits while the PR has the `verdictqa-review` label.                                                           |
-| `review.strictness`      | `medium`   | Which severities go inline: `low` P0 only, `medium` P0 and P1, `high` P0, P1 and P2. The rest are listed in the summary.    |
-| `review.maxInline`       | `10`       | Most inline comments per review (1 to 50).                                                                                  |
+| `review.maxLevel`        | `medium`   | Highest level a review may run at: `low`, `medium` or `high`.                                                               |
+| `review.minLevel`        | `low`      | Lowest level a review may run at. It must not be above `maxLevel`.                                                          |
+| `review.autoLevel`       | `true`     | Pick the level from the PR's size and risk. Off: use `maxLevel` when the PR asks for nothing.                               |
+| `review.allowPrRequests` | `true`     | Let a PR ask for a level with a label or comment.                                                                           |
 | `review.ignorePaths`     | `[]`       | Globs never reviewed, like .gitignore: `docs/**`, `*.sql`, `vendor/`.                                                       |
 | `review.monthlyCalls`    | none       | Most review model calls per calendar month for the repo. An explicit request past it is told why; a push stays quiet.       |
 

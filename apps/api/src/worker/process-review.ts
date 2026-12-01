@@ -13,6 +13,7 @@ import {
   diffHash,
   gateFiles,
   inlineCommentBody,
+  LEVEL_PROFILES,
   parseDiff,
   REVIEW_MARKER,
   reviewBody,
@@ -106,7 +107,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
 
   const diff = deps.mask(await deps.github.getPullDiff(review));
   const rules = await deps.github.readFile(target, RULES_FILE);
-  const salt = reviewSalt(rules, settings.strictness);
+  const salt = reviewSalt(rules, LEVEL_PROFILES.medium.strictness);
   const previous = {
     fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
     findings: deps.reviews.postedFindings(review.repo, review.pr),
@@ -144,8 +145,8 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       model: config.models.repair,
       verifyModel: config.models.parse,
       maxCalls: Math.min(config.usage.maxPerRun, left),
-      maxInline: settings.maxInline,
-      strictness: settings.strictness,
+      maxInline: LEVEL_PROFILES.medium.maxInline,
+      strictness: LEVEL_PROFILES.medium.strictness,
       ignorePaths: settings.ignorePaths,
       rules,
       ...(criteria && { criteria }),
