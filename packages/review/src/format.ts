@@ -1,3 +1,4 @@
+import type { Level } from '@qa/shared/settings';
 import type { CriterionCoverage, Finding } from './findings';
 import type { SkippedFile } from './gate';
 
@@ -28,7 +29,39 @@ export function inlineCommentBody(finding: Finding): string {
   return `${text}\n\n\`\`\`suggestion\n${suggestion.replace(/\n+$/, '')}\n\`\`\``;
 }
 
+/** What the review shows about its level: which one ran and why. */
+export interface LevelInfo {
+  level: Level;
+  /** 'auto' | 'label' | 'description' | 'comment' | 'repo', then '+floor' and/or '+capped'. */
+  source: string;
+  /** The PR's own request, when one was applied (even if capped). */
+  requested?: Level;
+  score?: number;
+  reasons: string[];
+  notes: string[];
+}
+
+const capitalise = (level: Level) => level[0]!.toUpperCase() + level.slice(1);
+
+/** One line saying the level and why, so a reader knows how hard the PR was looked at. */
+export function levelLine({ level, source, requested, score, reasons, notes }: LevelInfo): string {
+  const base = source.split('+')[0];
+  const why = reasons.join('; ');
+  let how: string;
+  if (base === 'auto') {
+    how = (score === undefined ? 'auto' : `auto, score ${score}`) + (why ? `: ${why}` : '');
+  } else if (base === 'repo') {
+    how = 'the repo maximum (auto level is off)';
+  } else if (requested !== undefined && requested !== level) {
+    how = `requested **${capitalise(requested)}** via ${base}`;
+  } else {
+    how = `requested via ${base}`;
+  }
+  return neutralize([`Level **${capitalise(level)}**`, how, ...notes].join(' · '));
+}
+
 export interface ReviewBodyInput {
+  level?: LevelInfo;
   summary: string;
   inline: Finding[];
   general: Finding[];
@@ -50,6 +83,7 @@ export interface ReviewBodyInput {
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export function reviewBody({
+  level,
   summary,
   inline,
   general,
@@ -76,6 +110,7 @@ export function reviewBody({
         (general.length > 0 ? ` · ${inline.length} inline, ${general.length} below` : '');
 
   const lines = [REVIEW_MARKER, '### VerdictQA code review', ''];
+  if (level) lines.push(levelLine(level), '');
   if (summary.trim()) lines.push(neutralize(summary.trim()), '');
   lines.push(confidence === undefined ? tally : `${tally} · merge confidence **${confidence}/5**`);
 
@@ -111,6 +146,7 @@ export function reviewBody({
 }
 
 export interface ReviewSectionInput {
+  level?: LevelInfo;
   inline: Finding[];
   general: Finding[];
   confidence?: number;
@@ -125,6 +161,7 @@ export interface ReviewSectionInput {
  * review with the inline comments. The QA part sits above it.
  */
 export function reviewSection({
+  level,
   inline,
   general,
   confidence,
@@ -143,6 +180,7 @@ export function reviewSection({
   const lines = [
     '### Code review',
     '',
+    ...(level ? [levelLine(level), ''] : []),
     `${tally}${confidence === undefined ? '' : ` · merge confidence **${confidence}/5**`} · [see the review](${reviewUrl})`,
   ];
   if (criteria && criteria.length > 0) {

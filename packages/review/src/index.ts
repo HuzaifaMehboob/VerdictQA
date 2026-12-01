@@ -20,8 +20,15 @@ export type {
   Severity,
   Strictness,
 } from './findings';
-export { inlineCommentBody, neutralize, REVIEW_MARKER, reviewBody, reviewSection } from './format';
-export type { ReviewBodyInput, ReviewSectionInput } from './format';
+export {
+  inlineCommentBody,
+  levelLine,
+  neutralize,
+  REVIEW_MARKER,
+  reviewBody,
+  reviewSection,
+} from './format';
+export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
