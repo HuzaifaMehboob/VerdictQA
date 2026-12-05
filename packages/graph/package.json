@@ -1,0 +1,25 @@
+{
+  "name": "@qa/graph",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Code graph: symbols, references and imports behind a pluggable indexer and store",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@qa/db": "*",
+    "drizzle-orm": "^0.45.4",
+    "web-tree-sitter": "0.27.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

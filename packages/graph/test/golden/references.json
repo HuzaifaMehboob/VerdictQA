@@ -1,0 +1,163 @@
+[
+  {
+    "path": "lib/types.ts",
+    "line": 6,
+    "name": "BookingStatus",
+    "kind": "type",
+    "enclosingSymbolId": "lib/types.ts#interface:Booking"
+  },
+  {
+    "path": "lib/schedule.ts",
+    "line": 5,
+    "name": "inner",
+    "kind": "call",
+    "enclosingSymbolId": "lib/schedule.ts#function:outer"
+  },
+  {
+    "path": "lib/booking-service.ts",
+    "line": 5,
+    "name": "Booking",
+    "kind": "type",
+    "enclosingSymbolId": "lib/booking-service.ts#method:BookingService.cancel"
+  },
+  {
+    "path": "lib/booking-service.ts",
+    "line": 9,
+    "name": "Booking",
+    "kind": "type",
+    "enclosingSymbolId": "lib/booking-service.ts#method:BookingService.create"
+  },
+  {
+    "path": "lib/booking-service.ts",
+    "line": 10,
+    "name": "formatDate",
+    "kind": "call",
+    "enclosingSymbolId": "lib/booking-service.ts#method:BookingService.create"
+  },
+  {
+    "path": "components/Button.tsx",
+    "line": 4,
+    "name": "ReactNode",
+    "kind": "type",
+    "enclosingSymbolId": "components/Button.tsx#interface:ButtonProps"
+  },
+  {
+    "path": "components/Button.tsx",
+    "line": 7,
+    "name": "ButtonProps",
+    "kind": "type",
+    "enclosingSymbolId": "components/Button.tsx#component:Button"
+  },
+  {
+    "path": "components/BookingCard.tsx",
+    "line": 5,
+    "name": "Booking",
+    "kind": "type",
+    "enclosingSymbolId": "components/BookingCard.tsx#component:BookingCard"
+  },
+  {
+    "path": "components/BookingCard.tsx",
+    "line": 7,
+    "name": "clamp",
+    "kind": "call",
+    "enclosingSymbolId": "components/BookingCard.tsx#component:BookingCard"
+  },
+  {
+    "path": "components/BookingCard.tsx",
+    "line": 8,
+    "name": "Button",
+    "kind": "jsx",
+    "enclosingSymbolId": "components/BookingCard.tsx#component:BookingCard"
+  },
+  {
+    "path": "app/layout.tsx",
+    "line": 5,
+    "name": "ReactNode",
+    "kind": "type",
+    "enclosingSymbolId": "app/layout.tsx#component:RootLayout"
+  },
+  {
+    "path": "app/page.tsx",
+    "line": 10,
+    "name": "fmt",
+    "kind": "call",
+    "enclosingSymbolId": "app/page.tsx#component:HomePage"
+  },
+  {
+    "path": "app/page.tsx",
+    "line": 11,
+    "name": "BookingCard",
+    "kind": "jsx",
+    "enclosingSymbolId": "app/page.tsx#component:HomePage"
+  },
+  {
+    "path": "app/page.tsx",
+    "line": 12,
+    "name": "Link",
+    "kind": "jsx",
+    "enclosingSymbolId": "app/page.tsx#component:HomePage"
+  },
+  {
+    "path": "app/page.tsx",
+    "line": 12,
+    "name": "slugify",
+    "kind": "call",
+    "enclosingSymbolId": "app/page.tsx#component:HomePage"
+  },
+  {
+    "path": "app/page.tsx",
+    "line": 13,
+    "name": "Button",
+    "kind": "jsx",
+    "enclosingSymbolId": "app/page.tsx#component:HomePage"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 7,
+    "name": "BookingService",
+    "kind": "call",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#variable:service"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 9,
+    "name": "Booking",
+    "kind": "type",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#function:find"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 10,
+    "name": "outer",
+    "kind": "call",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#function:find"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 14,
+    "name": "cancel",
+    "kind": "call",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#function:cancelBooking"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 14,
+    "name": "find",
+    "kind": "call",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#function:cancelBooking"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 21,
+    "name": "BookingCard",
+    "kind": "jsx",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#component:BookingPage"
+  },
+  {
+    "path": "app/bookings/[id]/page.tsx",
+    "line": 21,
+    "name": "find",
+    "kind": "call",
+    "enclosingSymbolId": "app/bookings/[id]/page.tsx#component:BookingPage"
+  }
+]

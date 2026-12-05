@@ -249,3 +249,4 @@ export const findings = sqliteTable('findings', {
   inline: integer('inline', { mode: 'boolean' }).notNull(),
   ...timestamps,
 });
+export * from './graph-schema';
