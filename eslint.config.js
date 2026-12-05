@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/.vercel/',
       '**/.next/',
       '**/next-env.d.ts',
+      'packages/graph/test/fixtures/',
     ],
   },
   js.configs.recommended,

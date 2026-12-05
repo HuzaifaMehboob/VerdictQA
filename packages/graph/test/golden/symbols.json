@@ -1,0 +1,262 @@
+[
+  {
+    "id": "lib/types.ts#type:BookingStatus",
+    "path": "lib/types.ts",
+    "name": "BookingStatus",
+    "qualifiedName": "BookingStatus",
+    "kind": "type",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "id": "lib/types.ts#interface:Booking",
+    "path": "lib/types.ts",
+    "name": "Booking",
+    "qualifiedName": "Booking",
+    "kind": "interface",
+    "exported": true,
+    "startLine": 3,
+    "endLine": 7
+  },
+  {
+    "id": "lib/format.ts#function:format",
+    "path": "lib/format.ts",
+    "name": "format",
+    "qualifiedName": "format",
+    "kind": "function",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 3
+  },
+  {
+    "id": "lib/format.ts#function:formatDate",
+    "path": "lib/format.ts",
+    "name": "formatDate",
+    "qualifiedName": "formatDate",
+    "kind": "function",
+    "exported": true,
+    "startLine": 5,
+    "endLine": 7
+  },
+  {
+    "id": "lib/legacy/format.js#function:format",
+    "path": "lib/legacy/format.js",
+    "name": "format",
+    "qualifiedName": "format",
+    "kind": "function",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 3
+  },
+  {
+    "id": "lib/booking-service.ts#class:BookingService",
+    "path": "lib/booking-service.ts",
+    "name": "BookingService",
+    "qualifiedName": "BookingService",
+    "kind": "class",
+    "exported": true,
+    "startLine": 4,
+    "endLine": 12
+  },
+  {
+    "id": "lib/booking-service.ts#method:BookingService.cancel",
+    "path": "lib/booking-service.ts",
+    "name": "cancel",
+    "qualifiedName": "BookingService.cancel",
+    "kind": "method",
+    "exported": false,
+    "startLine": 5,
+    "endLine": 7
+  },
+  {
+    "id": "lib/booking-service.ts#method:BookingService.create",
+    "path": "lib/booking-service.ts",
+    "name": "create",
+    "qualifiedName": "BookingService.create",
+    "kind": "method",
+    "exported": false,
+    "startLine": 9,
+    "endLine": 11
+  },
+  {
+    "id": "lib/utils/strings.ts#function:slugify",
+    "path": "lib/utils/strings.ts",
+    "name": "slugify",
+    "qualifiedName": "slugify",
+    "kind": "function",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 3
+  },
+  {
+    "id": "lib/utils/numbers.ts#variable:MAX_GUESTS",
+    "path": "lib/utils/numbers.ts",
+    "name": "MAX_GUESTS",
+    "qualifiedName": "MAX_GUESTS",
+    "kind": "variable",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "id": "lib/utils/numbers.ts#function:clamp",
+    "path": "lib/utils/numbers.ts",
+    "name": "clamp",
+    "qualifiedName": "clamp",
+    "kind": "function",
+    "exported": true,
+    "startLine": 3,
+    "endLine": 5
+  },
+  {
+    "id": "lib/utils/numbers.ts#function:isWeekend",
+    "path": "lib/utils/numbers.ts",
+    "name": "isWeekend",
+    "qualifiedName": "isWeekend",
+    "kind": "function",
+    "exported": true,
+    "startLine": 7,
+    "endLine": 7
+  },
+  {
+    "id": "lib/config.ts#variable:SITE_NAME",
+    "path": "lib/config.ts",
+    "name": "SITE_NAME",
+    "qualifiedName": "SITE_NAME",
+    "kind": "variable",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "id": "lib/config.ts#variable:config",
+    "path": "lib/config.ts",
+    "name": "config",
+    "qualifiedName": "config",
+    "kind": "variable",
+    "exported": true,
+    "startLine": 3,
+    "endLine": 6
+  },
+  {
+    "id": "lib/schedule.ts#function:outer",
+    "path": "lib/schedule.ts",
+    "name": "outer",
+    "qualifiedName": "outer",
+    "kind": "function",
+    "exported": true,
+    "startLine": 1,
+    "endLine": 6
+  },
+  {
+    "id": "lib/schedule.ts#function:outer.inner",
+    "path": "lib/schedule.ts",
+    "name": "inner",
+    "qualifiedName": "outer.inner",
+    "kind": "function",
+    "exported": false,
+    "startLine": 2,
+    "endLine": 4
+  },
+  {
+    "id": "components/Button.tsx#interface:ButtonProps",
+    "path": "components/Button.tsx",
+    "name": "ButtonProps",
+    "qualifiedName": "ButtonProps",
+    "kind": "interface",
+    "exported": true,
+    "startLine": 3,
+    "endLine": 5
+  },
+  {
+    "id": "components/Button.tsx#component:Button",
+    "path": "components/Button.tsx",
+    "name": "Button",
+    "qualifiedName": "Button",
+    "kind": "component",
+    "exported": true,
+    "startLine": 7,
+    "endLine": 9
+  },
+  {
+    "id": "components/BookingCard.tsx#component:BookingCard",
+    "path": "components/BookingCard.tsx",
+    "name": "BookingCard",
+    "qualifiedName": "BookingCard",
+    "kind": "component",
+    "exported": true,
+    "startLine": 5,
+    "endLine": 10
+  },
+  {
+    "id": "app/layout.tsx#variable:metadata",
+    "path": "app/layout.tsx",
+    "name": "metadata",
+    "qualifiedName": "metadata",
+    "kind": "variable",
+    "exported": true,
+    "startLine": 3,
+    "endLine": 3
+  },
+  {
+    "id": "app/layout.tsx#component:RootLayout",
+    "path": "app/layout.tsx",
+    "name": "RootLayout",
+    "qualifiedName": "RootLayout",
+    "kind": "component",
+    "exported": true,
+    "startLine": 5,
+    "endLine": 11
+  },
+  {
+    "id": "app/page.tsx#component:HomePage",
+    "path": "app/page.tsx",
+    "name": "HomePage",
+    "qualifiedName": "HomePage",
+    "kind": "component",
+    "exported": true,
+    "startLine": 7,
+    "endLine": 17
+  },
+  {
+    "id": "app/bookings/[id]/page.tsx#variable:service",
+    "path": "app/bookings/[id]/page.tsx",
+    "name": "service",
+    "qualifiedName": "service",
+    "kind": "variable",
+    "exported": false,
+    "startLine": 7,
+    "endLine": 7
+  },
+  {
+    "id": "app/bookings/[id]/page.tsx#function:find",
+    "path": "app/bookings/[id]/page.tsx",
+    "name": "find",
+    "qualifiedName": "find",
+    "kind": "function",
+    "exported": false,
+    "startLine": 9,
+    "endLine": 11
+  },
+  {
+    "id": "app/bookings/[id]/page.tsx#function:cancelBooking",
+    "path": "app/bookings/[id]/page.tsx",
+    "name": "cancelBooking",
+    "qualifiedName": "cancelBooking",
+    "kind": "function",
+    "exported": false,
+    "startLine": 13,
+    "endLine": 15
+  },
+  {
+    "id": "app/bookings/[id]/page.tsx#component:BookingPage",
+    "path": "app/bookings/[id]/page.tsx",
+    "name": "BookingPage",
+    "qualifiedName": "BookingPage",
+    "kind": "component",
+    "exported": true,
+    "startLine": 17,
+    "endLine": 24
+  }
+]

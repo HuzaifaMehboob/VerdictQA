@@ -1,0 +1,14 @@
+import type { ImportEdge, IndexBatch, ReferenceRecord, RouteLink, SymbolRecord } from './types.js';
+
+export interface GraphStore {
+  applyBatch(repoId: number, commitSha: string, batch: IndexBatch): Promise<void>;
+  getFileHashes(repoId: number): Promise<Map<string, string>>;
+  findSymbols(
+    repoId: number,
+    q: { name?: string; path?: string; id?: string },
+  ): Promise<SymbolRecord[]>;
+  findReferences(repoId: number, targetSymbolIds: string[]): Promise<ReferenceRecord[]>;
+  findImporters(repoId: number, path: string): Promise<ImportEdge[]>;
+  routesFor(repoId: number, paths: string[]): Promise<RouteLink[]>;
+  replaceRoutes(repoId: number, links: RouteLink[]): Promise<void>;
+}

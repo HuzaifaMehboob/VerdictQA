@@ -1,0 +1,41 @@
+[
+  { "fromPath": "lib/booking-service.ts", "toPath": "lib/types.ts", "names": ["Booking"] },
+  { "fromPath": "lib/booking-service.ts", "toPath": "lib/format.ts", "names": ["formatDate"] },
+  { "fromPath": "lib/utils/index.ts", "toPath": "lib/utils/strings.ts", "names": ["slugify"] },
+  { "fromPath": "lib/utils/index.ts", "toPath": "lib/utils/numbers.ts", "names": ["*"] },
+  { "fromPath": "components/Button.tsx", "toPackage": "react", "names": ["ReactNode"] },
+  { "fromPath": "components/BookingCard.tsx", "toPath": "lib/types.ts", "names": ["Booking"] },
+  {
+    "fromPath": "components/BookingCard.tsx",
+    "toPath": "lib/utils/numbers.ts",
+    "names": ["* as numbers"]
+  },
+  {
+    "fromPath": "components/BookingCard.tsx",
+    "toPath": "components/Button.tsx",
+    "names": ["Button"]
+  },
+  { "fromPath": "app/layout.tsx", "toPackage": "react", "names": ["ReactNode"] },
+  { "fromPath": "app/page.tsx", "toPackage": "next/link", "names": ["default as Link"] },
+  { "fromPath": "app/page.tsx", "toPath": "components/BookingCard.tsx", "names": ["BookingCard"] },
+  { "fromPath": "app/page.tsx", "toPath": "components/Button.tsx", "names": ["Button"] },
+  { "fromPath": "app/page.tsx", "toPath": "lib/format.ts", "names": ["formatDate as fmt"] },
+  { "fromPath": "app/page.tsx", "toPath": "lib/utils/index.ts", "names": ["slugify"] },
+  { "fromPath": "app/bookings/[id]/page.tsx", "toPath": "lib/types.ts", "names": ["Booking"] },
+  {
+    "fromPath": "app/bookings/[id]/page.tsx",
+    "toPath": "lib/booking-service.ts",
+    "names": ["BookingService"]
+  },
+  {
+    "fromPath": "app/bookings/[id]/page.tsx",
+    "toPath": "components/BookingCard.tsx",
+    "names": ["BookingCard"]
+  },
+  {
+    "fromPath": "app/bookings/[id]/page.tsx",
+    "toPath": "lib/config.ts",
+    "names": ["default as config"]
+  },
+  { "fromPath": "app/bookings/[id]/page.tsx", "toPath": "lib/schedule.ts", "names": ["outer"] }
+]
