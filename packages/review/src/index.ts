@@ -63,3 +63,17 @@ export type {
   Resolution,
   RiskScore,
 } from './level';
+export { openFindings, scoreConfidence } from './score';
+export type { OpenFinding, StoredOpenFinding } from './score';
+export {
+  fallbackOverview,
+  isTrivial,
+  OVERVIEW_DIFF_CHARS,
+  OVERVIEW_SYSTEM,
+  OverviewAnswerError,
+  overviewPrompt,
+  parseOverview,
+  sanitizeDiagram,
+  withNotes,
+} from './overview';
+export type { ChangeRow, Diagram, StoredOverview } from './overview';

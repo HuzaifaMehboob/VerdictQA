@@ -166,6 +166,93 @@ describe('ReviewStore', () => {
     expect(store.postedFindings(REPO, 8).map((f) => f.title)).toEqual(['First', 'Second']);
   });
 
+  const overview = {
+    source: 'model' as const,
+    summary: 'Adds a cart.',
+    changes: [{ files: ['a.js'], description: 'new cart' }],
+    diagram: null,
+    files: { 'a.js': 'new cart' },
+    open: [
+      {
+        path: 'a.js',
+        line: 2,
+        severity: 'P1' as const,
+        kind: 'other',
+        title: 'Bug',
+        body: 'b',
+        inline: true,
+      },
+    ],
+  };
+  const done = (pr: number, extra: Partial<Parameters<ReviewStore['finish']>[1]> = {}) => {
+    const { id } = store.add({ ...review, pr });
+    store.takeNext();
+    store.finish(id, {
+      headSha: `sha${id}`,
+      summary: '',
+      reviewUrl: 'u',
+      fileHashes: {},
+      findings: [],
+      ...extra,
+    });
+    return id;
+  };
+
+  it('stores and reads back the overview and confidence reason', () => {
+    const id = done(8, { overview, confidenceReason: 'one P1 open' });
+    expect(store.lastOverview(REPO, 8)).toEqual(overview);
+    const row = db.select().from(schema.reviews).where(eq(schema.reviews.id, id)).get();
+    expect(row?.confidenceReason).toBe('one P1 open');
+  });
+
+  it('lastOverview skips reviews without one', () => {
+    done(8, { overview });
+    done(8);
+    expect(store.lastOverview(REPO, 8)).toEqual(overview);
+    expect(store.lastOverview(REPO, 9)).toBeUndefined();
+  });
+
+  it('postedFindings carries severity, body, inline and commentId', () => {
+    const id = done(8, {
+      findings: [
+        {
+          path: 'a.js',
+          line: 3,
+          severity: 'P0',
+          title: 'T1',
+          body: 'B1',
+          kind: 'bug',
+          inline: true,
+        },
+        { path: 'b.js', line: 1, severity: 'P2', title: 'T2', body: 'B2', inline: false },
+      ],
+    });
+    store.setCommentIds(id, [{ path: 'a.js', line: 3, commentId: 99 }]);
+    expect(store.postedFindings(REPO, 8)).toEqual([
+      {
+        path: 'a.js',
+        line: 3,
+        title: 'T1',
+        severity: 'P0',
+        kind: 'bug',
+        body: 'B1',
+        inline: true,
+        commentId: 99,
+        headSha: `sha${id}`,
+      },
+      {
+        path: 'b.js',
+        line: 1,
+        title: 'T2',
+        severity: 'P2',
+        kind: 'other',
+        body: 'B2',
+        inline: false,
+        headSha: `sha${id}`,
+      },
+    ]);
+  });
+
   it("counts this month's review calls per repo", () => {
     const done = (repo: string, calls: number) => {
       const { id } = store.add({ ...review, repo });

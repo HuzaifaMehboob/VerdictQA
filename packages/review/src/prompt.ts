@@ -80,6 +80,7 @@ export function reviewPrompt({
     'Severity: P0 = breaks behaviour, loses data or is unsafe; P1 = a bug in some cases or a broken contract; P2 = worth a second look.',
     `Kind: one of ${KINDS.join(', ')}.`,
     'Point every finding at a numbered line of this diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.',
+    'Add one "files" entry for every file shown above. When the score is below 5 and you have no findings, "confidenceReason" must name the concrete risk (what could go wrong, and where).',
     'Return "findings": [] when you find no real problem.',
     STRICTNESS_NOTE[strictness],
     suppressedKinds.length > 0 &&
@@ -101,6 +102,8 @@ ${criteriaBlock}${rulesSection(rules)}Reply with only this JSON object:
       : '<1-3 sentences: what the change does and its main risk, or that you found no problems>'
   }",
  "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
+ "confidenceReason": "<one sentence, under 200 characters: why the score is what it is; name the concrete risk when it is below 5>",
+ "files": [{"path": "<file path exactly as shown above>", "change": "<one short sentence: what changed in this file>"}],
  "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]${criteriaField}}
 
 ${notes.join('\n')}`;

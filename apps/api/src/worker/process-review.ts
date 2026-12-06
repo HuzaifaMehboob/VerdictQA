@@ -128,6 +128,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   const previous = {
     fileHashes: deps.reviews.lastFileHashes(review.repo, review.pr),
     findings: deps.reviews.postedFindings(review.repo, review.pr),
+    overview: deps.reviews.lastOverview(review.repo, review.pr),
   };
   // Fresh 👍/👎 first, so a kind the team just turned off is already left out.
   await syncReactions(review, deps).catch((error: Error) =>
@@ -203,6 +204,8 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       usage: total,
       usageDetail: calls,
       confidence: result.confidence,
+      confidenceReason: result.confidenceReason,
+      overview: result.overview,
       level: info,
       fileHashes: result.fileHashes,
       findings: [
@@ -298,24 +301,46 @@ async function afterReview(
   deps: ReviewDeps,
 ): Promise<void> {
   const reviewId = Number(/pullrequestreview-(\d+)/.exec(reviewUrl)?.[1]);
+  let open = result.open;
   if (reviewId && result.inline.length > 0) {
     const comments = await deps.github.listReviewComments(review, reviewId);
-    deps.reviews.setCommentIds(
-      review.id,
-      comments.flatMap((comment) =>
-        comment.line === null
-          ? []
-          : [{ path: comment.path, line: comment.line, commentId: comment.id }],
-      ),
+    const linked = comments.flatMap((comment) =>
+      comment.line === null
+        ? []
+        : [{ path: comment.path, line: comment.line, commentId: comment.id }],
+    );
+    deps.reviews.setCommentIds(review.id, linked);
+    // This run's inline findings get the id of the comment posted on their line.
+    open = result.open.map((finding) => {
+      if (finding.earlier || !finding.inline) return finding;
+      const match = linked.find((c) => c.path === finding.path && c.line === finding.line);
+      return match ? { ...finding, commentId: match.commentId } : finding;
+    });
+  }
+
+  // Nothing new reviewed (no model call): the PR comment is still right, leave it.
+  if (result.files.length > 0) {
+    await deps.github.upsertComment(
+      target,
+      `${REVIEW_SECTION_MARKER}\n${reviewSection({
+        level,
+        open,
+        confidence: result.confidence,
+        confidenceReason: result.confidenceReason,
+        overview: result.overview,
+        criteria: result.criteria,
+        skipped: result.skipped,
+        // The comment covers the whole PR: files reviewed now and unchanged since.
+        reviewedFiles: result.files.length + result.unchanged.length,
+        prUrl: reviewUrl.replace(/#.*$/, ''),
+        reviewUrl,
+        sha: target.sha,
+      })}`,
     );
   }
 
-  await deps.github.upsertComment(
-    target,
-    `${REVIEW_SECTION_MARKER}\n${reviewSection({ ...result, reviewUrl, sha: target.sha, level })}`,
-  );
-
-  const serious = [...result.inline, ...result.general].filter((f) => f.severity !== 'P2').length;
+  // The whole PR's open P0/P1, including earlier ones on unchanged files.
+  const serious = result.open.filter((f) => f.severity !== 'P2').length;
   try {
     await deps.github.createCheckRun(target, {
       conclusion: serious > 0 ? 'neutral' : 'success',

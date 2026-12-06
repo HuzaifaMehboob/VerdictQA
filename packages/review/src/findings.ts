@@ -54,10 +54,40 @@ const criterionCoverageSchema = z.object({
   note: z.string().trim().max(300).default(''),
 });
 
+const fileNoteSchema = z.object({
+  path: z.string().trim().min(1),
+  change: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((text) => text.slice(0, 300)),
+});
+
+/** Bad notes are dropped one by one: a sloppy file note never fails the review. */
+const fileNotesSchema = z.preprocess(
+  (value) =>
+    Array.isArray(value)
+      ? value.flatMap((entry) => {
+          const note = fileNoteSchema.safeParse(entry);
+          return note.success ? [note.data] : [];
+        })
+      : [],
+  z.array(fileNoteSchema),
+);
+
 export const reviewAnswerSchema = z.object({
   summary: z.string().trim().max(1500),
   /** 0 = do not merge, 5 = safe to merge. */
   confidence: z.number().int().min(0).max(5),
+  /** Why the score is what it is; the concrete risk when it is below 5. */
+  confidenceReason: z
+    .string()
+    .trim()
+    .transform((text) => text.slice(0, 300))
+    .optional()
+    .catch(undefined),
+  /** One note per changed file: what changed in it. */
+  files: fileNotesSchema,
   findings: z.array(findingSchema).max(50),
   /** Whether the diff touches each Jira acceptance criterion; only asked when the PR has a ticket. */
   criteria: z.array(criterionCoverageSchema).optional(),
@@ -127,6 +157,11 @@ export interface PostedFinding {
   path: string;
   line: number;
   title: string;
+  severity?: Severity;
+  kind?: string;
+  body?: string;
+  inline?: boolean;
+  commentId?: number;
 }
 
 const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
