@@ -415,7 +415,8 @@ describe('reviewOnce', () => {
       const [target, body] = github.upsertComment.mock.calls[0]!;
       expect(target).toMatchObject({ repo: REPO, pr: 8, sha: SHA });
       expect(body).toContain('<!-- verdictqa:review-section -->');
-      expect(body).toContain('2 findings · 1 P0 · 1 P1 · merge confidence **2/5**');
+      expect(body).toContain('**Confidence 2/5**');
+      expect(body).toContain('**Findings** (2)');
       expect(body).toContain(
         '[see the review](https://github.com/acme/shop/pull/8#pullrequestreview-1)',
       );
@@ -426,6 +427,145 @@ describe('reviewOnce', () => {
       // The inline comment is linked, for reading its reactions later.
       expect(github.listReviewComments).toHaveBeenCalledWith(expect.anything(), 1);
       expect(store.feedbackTargets(REPO)).toEqual([expect.objectContaining({ commentId: 555 })]);
+    });
+
+    it('posts the comment with findings linked to inline comments', async () => {
+      await reviewOnce(store, deps);
+      const body = github.upsertComment.mock.calls[0]![1] as string;
+      expect(body).toContain('pull/8#discussion_r555');
+    });
+
+    it('stores the overview and confidence reason', async () => {
+      const finish = vi.spyOn(store, 'finish');
+      await reviewOnce(store, deps);
+      expect(finish).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          confidenceReason: expect.any(String),
+          overview: expect.objectContaining({ files: expect.any(Object) }),
+        }),
+      );
+    });
+
+    it('passes the last overview to the next review', async () => {
+      claude.mockImplementation(async (request) => {
+        if (request.label === 'verify') {
+          return { ...answer([]), text: JSON.stringify({ verdicts: [] }) };
+        }
+        if (request.label === 'overview') {
+          return {
+            ...answer([]),
+            text: JSON.stringify({ summary: 'Adds tax.', changes: [], diagram: null }),
+          };
+        }
+        return {
+          ...answer([]),
+          text: JSON.stringify({
+            summary: 'Adds tax to the total.',
+            confidence: 4,
+            files: [{ path: 'src/cart.js', change: 'Adds the tax line' }],
+            findings: [],
+          }),
+        };
+      });
+      await reviewOnce(store, deps);
+      expect(store.lastOverview(REPO, 8)?.files).toEqual({ 'src/cart.js': 'Adds the tax line' });
+
+      // A new file is added; src/cart.js is unchanged, so its stored note is reused.
+      github.getPullDiff.mockResolvedValue(
+        `${DIFF}${[
+          'diff --git a/src/tax.js b/src/tax.js',
+          'new file mode 100644',
+          '--- /dev/null',
+          '+++ b/src/tax.js',
+          '@@ -0,0 +1,2 @@',
+          '+export const RATE = 0.2;',
+          '+export const tax = (sum) => sum * RATE;',
+          '',
+        ].join('\n')}`,
+      );
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'label' });
+      claude.mockClear();
+      await reviewOnce(store, deps);
+      const overview = claude.mock.calls.find(([request]) => request.label === 'overview')![0];
+      expect(overview.prompt).toContain('src/cart.js');
+      expect(overview.prompt).toContain('Adds the tax line');
+    });
+
+    it('leaves the PR comment alone on a re-request with nothing new to review', async () => {
+      await reviewOnce(store, deps);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(github.createReview).toHaveBeenCalledTimes(2);
+      expect(github.upsertComment).toHaveBeenCalledOnce();
+    });
+
+    it('never brings back a resolved finding, and counts the whole PR', async () => {
+      const clean = async (request: AskClaudeRequest) =>
+        request.label === 'verify'
+          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          : {
+              ...answer([]),
+              text: JSON.stringify({
+                summary: 'Adds tax.',
+                confidence: 5,
+                confidenceReason: 'fine',
+                findings: [],
+              }),
+            };
+      // Review 1: a P0 on src/cart.js (and a P1 on a file outside the diff).
+      await reviewOnce(store, deps);
+      // Push 2 changes src/cart.js and the P0 is not reported again: resolved.
+      claude.mockImplementation(clean);
+      const touched = DIFF.replace('sum * 0.2', 'sum * 0.25');
+      github.getPullDiff.mockResolvedValue(touched);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      // Push 3 only adds src/tax.js: src/cart.js is unchanged, its P0 stays resolved.
+      github.getPullDiff.mockResolvedValue(
+        `${touched}${[
+          'diff --git a/src/tax.js b/src/tax.js',
+          'new file mode 100644',
+          '--- /dev/null',
+          '+++ b/src/tax.js',
+          '@@ -0,0 +1,1 @@',
+          '+export const RATE = 0.2;',
+          '',
+        ].join('\n')}`,
+      );
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      const body = github.upsertComment.mock.calls[2]![1] as string;
+      expect(body).not.toContain('Tax added twice');
+      expect(body).toContain('**Confidence 5/5**');
+      expect(body).toContain('No problems found. Checked 2 files.');
+      expect(github.createCheckRun.mock.calls[2]![1]).toMatchObject({ conclusion: 'success' });
+    });
+
+    it('counts an open P0 on an unchanged file in the Check Run', async () => {
+      await reviewOnce(store, deps);
+      claude.mockImplementation(async (request: AskClaudeRequest) =>
+        request.label === 'verify'
+          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          : answer([]),
+      );
+      github.getPullDiff.mockResolvedValue(
+        `${DIFF}${[
+          'diff --git a/src/tax.js b/src/tax.js',
+          'new file mode 100644',
+          '--- /dev/null',
+          '+++ b/src/tax.js',
+          '@@ -0,0 +1,1 @@',
+          '+export const RATE = 0.2;',
+          '',
+        ].join('\n')}`,
+      );
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      expect(github.createCheckRun.mock.calls[1]![1]).toMatchObject({
+        conclusion: 'neutral',
+        title: '1 P0/P1 finding to look at',
+      });
     });
 
     it('still finishes when the App lacks the Checks permission', async () => {

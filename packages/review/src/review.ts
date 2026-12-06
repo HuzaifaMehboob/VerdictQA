@@ -19,7 +19,18 @@ import {
   prioritizeFiles,
   type SkippedFile,
 } from './gate';
+import {
+  fallbackOverview,
+  isTrivial,
+  OVERVIEW_SYSTEM,
+  OverviewAnswerError,
+  overviewPrompt,
+  parseOverview,
+  withNotes,
+  type StoredOverview,
+} from './overview';
 import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
+import { openFindings, scoreConfidence, type OpenFinding, type StoredOpenFinding } from './score';
 import { verifyFindings } from './verify';
 
 /** About 15k tokens of numbered diff per model call. */
@@ -37,8 +48,12 @@ export interface ReviewDiffOptions {
   verifyModel?: string;
   /** The PR's head commit, checked out: the reviewer reads it with read-only tools. */
   repoDir: string;
-  /** What earlier reviews of this PR did: skip unchanged files, never repeat a finding. */
-  previous?: { fileHashes?: Record<string, string>; findings?: PostedFinding[] };
+  /** What earlier reviews of this PR did: skip unchanged files, never repeat a finding, reuse file notes. */
+  previous?: {
+    fileHashes?: Record<string, string>;
+    findings?: PostedFinding[];
+    overview?: { files: Record<string, string>; open?: StoredOpenFinding[] };
+  };
   /** Most model calls this review may make (the verifier counts as one). */
   maxCalls?: number;
   maxInline?: number;
@@ -63,8 +78,13 @@ export interface ReviewResult {
   unchanged: string[];
   skipped: SkippedFile[];
   summary: string;
-  /** The lowest confidence any part gave; missing when no call was made. */
+  /** The lowest confidence any part gave, capped by open findings; missing when no call was made. */
   confidence?: number;
+  confidenceReason?: string;
+  /** Findings still open on the whole PR: this run's, plus earlier ones on unchanged files. */
+  open: OpenFinding[];
+  /** The whole PR's overview (the model's, or the fallback); missing when no call was made. */
+  overview?: StoredOverview;
   inline: Finding[];
   general: Finding[];
   /** How many findings the verifier rejected, and how many were already posted. */
@@ -134,7 +154,13 @@ export async function reviewDiff({
   );
 
   const summaries: string[] = [];
-  const confidences: number[] = [];
+  const parts: { confidence: number; reason?: string }[] = [];
+  // Notes for unchanged files come from the last review; this run's parts overwrite the rest.
+  const fileNotes: Record<string, string> = {};
+  for (const file of unchanged) {
+    const note = previous.overview?.files[file.path];
+    if (note) fileNotes[file.path] = note;
+  }
   const found: Finding[] = [];
   const coverage = new Map<string, CriterionCoverage>();
   for (const [index, files] of chunks.entries()) {
@@ -166,7 +192,11 @@ export async function reviewDiff({
       giveUp: 'The review answer was not valid',
     });
     if (answer.summary) summaries.push(answer.summary);
-    confidences.push(answer.confidence);
+    parts.push({ confidence: answer.confidence, reason: answer.confidenceReason });
+    const inPart = new Set(files.map((file) => file.path));
+    for (const note of answer.files) {
+      if (inPart.has(note.path)) fileNotes[note.path] = note.change;
+    }
     found.push(...answer.findings);
     // A criterion counts as touched if any part of the diff touches it.
     for (const item of answer.criteria ?? []) {
@@ -175,6 +205,7 @@ export async function reviewDiff({
     }
   }
 
+  const verifierRan = Boolean(verifyModel) && chunks.length < maxCalls && found.length > 0;
   const verified =
     verifyModel && chunks.length < maxCalls
       ? await verifyFindings({
@@ -189,8 +220,47 @@ export async function reviewDiff({
       : { confirmed: found, rejected: [] };
   const allowed = verified.confirmed.filter((finding) => !suppressedKinds.includes(finding.kind));
   const { fresh, repeated } = dropPosted(allowed, previous.findings ?? []);
+  const placed = placeFindings(fresh, reviewed, maxInline, strictness);
+  // Earlier findings stay open on every file still in the PR that this run did
+  // not re-review: unchanged, or skipped (className-only, too large, over budget).
+  const deleted = new Set(
+    gated.skipped.filter((file) => file.reason === 'deleted').map((file) => file.path),
+  );
+  const carryPaths = new Set(
+    [...unchanged.map((file) => file.path), ...skipped.map((file) => file.path)].filter(
+      (path) => !deleted.has(path),
+    ),
+  );
+  const open = openFindings({
+    fresh,
+    inline: placed.inline,
+    repeated,
+    previous: previous.findings ?? [],
+    stored: previous.overview?.open,
+    carryPaths,
+    suppressedKinds,
+  });
+  const score = scoreConfidence(parts, open);
 
   const covered = [...reviewed, ...unchanged];
+  const overview =
+    chunks.length === 0
+      ? undefined
+      : await overviewOf({
+          ask,
+          model: verifyModel ?? model,
+          // The overview gets a call only when the review parts and the verifier left one.
+          run: chunks.length + (verifierRan ? 1 : 0) < maxCalls,
+          title,
+          description,
+          files: covered,
+          partSummaries: summaries,
+          fileNotes,
+          unchanged: unchanged.map((file) => file.path),
+          open,
+          allowDiagram: !isTrivial(gated.files),
+          log,
+        });
   return {
     files: reviewed,
     unchanged: unchanged.map((file) => file.path),
@@ -198,8 +268,10 @@ export async function reviewDiff({
     // One sentence per part reads as a list, not as several overlapping summaries.
     summary:
       summaries.length > 1 ? summaries.map((line) => `- ${line}`).join('\n') : (summaries[0] ?? ''),
-    ...(confidences.length > 0 && { confidence: Math.min(...confidences) }),
-    ...placeFindings(fresh, reviewed, maxInline, strictness),
+    ...(score && { confidence: score.confidence, confidenceReason: score.reason }),
+    ...placed,
+    open,
+    ...(overview && { overview }),
     rejected: verified.rejected.length,
     repeated: repeated.length,
     suppressed: verified.confirmed.length - allowed.length,
@@ -211,6 +283,82 @@ export async function reviewDiff({
         ),
       }),
     fileHashes: Object.fromEntries(covered.map((file) => [file.path, hashes.get(file.path)!])),
+  };
+}
+
+/**
+ * The PR overview from one call without tools (one retry), or the fallback
+ * built from the parts' summaries and file notes when the call is not run or
+ * fails. A failed overview never fails the review.
+ */
+async function overviewOf(input: {
+  ask: Ask;
+  model: string;
+  run: boolean;
+  title: string;
+  description?: string;
+  files: DiffFile[];
+  partSummaries: string[];
+  fileNotes: Record<string, string>;
+  /** Unchanged paths: one with no stored note is shown as unchanged, never stored as a note. */
+  unchanged: string[];
+  open: OpenFinding[];
+  allowDiagram: boolean;
+  log: (line: string) => void;
+}): Promise<StoredOverview> {
+  const { files, partSummaries, fileNotes } = input;
+  // Stored for the next review, which carries the ones on files unchanged by then.
+  const open: StoredOpenFinding[] = input.open.map((finding) => ({
+    path: finding.path,
+    line: finding.line,
+    severity: finding.severity,
+    kind: finding.kind,
+    title: finding.title,
+    body: finding.body,
+    inline: finding.inline,
+  }));
+  const rowNotes = { ...fileNotes };
+  for (const path of input.unchanged) rowNotes[path] ??= 'unchanged since the last review';
+  if (input.run) {
+    try {
+      const answer = await askValidated({
+        ask: input.ask,
+        request: {
+          model: input.model,
+          system: OVERVIEW_SYSTEM,
+          prompt: overviewPrompt({
+            title: input.title,
+            description: input.description,
+            files,
+            partSummaries,
+            fileNotes: rowNotes,
+            findings: input.open,
+            diffFiles: files,
+            allowDiagram: input.allowDiagram,
+          }),
+          step: 'overview',
+          label: 'overview',
+        },
+        validate: (text) =>
+          parseOverview(
+            text,
+            files.map((file) => file.path),
+          ),
+        Invalid: OverviewAnswerError,
+        expected: 'the corrected JSON object',
+        giveUp: 'The overview answer was not valid',
+      });
+      if (answer.diagramDropped) input.log('overview diagram dropped');
+      const diagram = input.allowDiagram ? answer.diagram : null;
+      return { ...withNotes({ ...answer, diagram }, rowNotes, files), files: fileNotes, open };
+    } catch (error) {
+      input.log(`overview skipped: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return {
+    ...fallbackOverview({ partSummaries, fileNotes: rowNotes, files }),
+    files: fileNotes,
+    open,
   };
 }
 

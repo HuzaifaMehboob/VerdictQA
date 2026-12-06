@@ -19,7 +19,7 @@ import { ProcessTimeoutError, runProcess, type ProcessResult, type ProcessRunner
  */
 
 /** The engine step a call belongs to, for usage reporting. */
-export type UsageStep = 'parse' | 'plan' | 'repair' | 'summarize' | 'review';
+export type UsageStep = 'parse' | 'plan' | 'repair' | 'summarize' | 'review' | 'overview';
 
 export interface AskClaudeRequest {
   model: string;

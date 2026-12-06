@@ -3,7 +3,7 @@ import type { Level } from '@qa/shared/settings';
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
-import { findings, repos, reviews, type ReviewCallUsage } from './schema';
+import { findings, repos, reviews, type ReviewCallUsage, type StoredOverviewRow } from './schema';
 
 /**
  * The code review queue (week 13): the webhook server adds a review when a PR
@@ -63,6 +63,13 @@ export interface PostedFinding {
   path: string;
   line: number;
   title: string;
+  severity: Severity;
+  kind: string;
+  body: string;
+  inline: boolean;
+  commentId?: number;
+  /** The head sha of the review that posted it. */
+  headSha: string;
 }
 
 export interface FinishReviewInput {
@@ -74,6 +81,10 @@ export interface FinishReviewInput {
   usageDetail?: ReviewCallUsage[];
   /** 0 (do not merge) to 5 (safe to merge). */
   confidence?: number;
+  /** One line on why the confidence is what it is. */
+  confidenceReason?: string;
+  /** The overview the comment was built from. */
+  overview?: StoredOverviewRow;
   /** A hash of each reviewable file's diff, so the next review skips unchanged files. */
   fileHashes: Record<string, string>;
   findings: FindingInput[];
@@ -224,6 +235,8 @@ export class ReviewStore {
           usageCostUsd: input.usage?.costUsd ?? null,
           usageDetail: input.usageDetail ?? null,
           confidence: input.confidence ?? null,
+          confidenceReason: input.confidenceReason ?? null,
+          overview: input.overview ?? null,
           fileHashes: input.fileHashes,
           level: input.level?.level ?? null,
           levelSource: input.level?.source ?? null,
@@ -292,6 +305,26 @@ export class ReviewStore {
       .limit(1)
       .get();
     return row?.fileHashes ?? undefined;
+  }
+
+  /** The overview of the PR's newest finished review that stored one. */
+  lastOverview(repo: string, pr: number): StoredOverviewRow | undefined {
+    const row = this.db
+      .select({ overview: reviews.overview })
+      .from(reviews)
+      .innerJoin(repos, eq(reviews.repoId, repos.id))
+      .where(
+        and(
+          eq(repos.name, repo),
+          eq(reviews.pr, pr),
+          eq(reviews.status, 'done'),
+          isNotNull(reviews.overview),
+        ),
+      )
+      .orderBy(desc(reviews.id))
+      .limit(1)
+      .get();
+    return row?.overview ?? undefined;
   }
 
   /** Model calls the repo's reviews made since the start of `now`'s calendar month (UTC). */
@@ -485,12 +518,29 @@ export class ReviewStore {
   /** Every finding already posted on the PR, by any earlier review. */
   postedFindings(repo: string, pr: number): PostedFinding[] {
     return this.db
-      .select({ path: findings.path, line: findings.line, title: findings.title })
+      .select({
+        path: findings.path,
+        line: findings.line,
+        title: findings.title,
+        severity: findings.severity,
+        kind: findings.kind,
+        body: findings.body,
+        inline: findings.inline,
+        commentId: findings.commentId,
+        headSha: reviews.headSha,
+      })
       .from(findings)
       .innerJoin(reviews, eq(findings.reviewId, reviews.id))
       .innerJoin(repos, eq(reviews.repoId, repos.id))
       .where(and(eq(repos.name, repo), eq(reviews.pr, pr), eq(reviews.status, 'done')))
-      .all();
+      .orderBy(asc(reviews.id), asc(findings.id))
+      .all()
+      .map(({ commentId, kind, headSha, ...rest }) => ({
+        ...rest,
+        kind: kind ?? 'other',
+        headSha: headSha ?? '',
+        ...(commentId !== null && { commentId }),
+      }));
   }
 
   /** The findings a review recorded, in the order they were saved. */

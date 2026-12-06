@@ -156,6 +156,25 @@ export const repoSettings = sqliteTable('repo_settings', {
   updatedBy: text('updated_by'),
 });
 
+/** The overview stored on a review (a twin of `StoredOverview` in @qa/review, which this package must not import). */
+export interface StoredOverviewRow {
+  source: 'model' | 'fallback';
+  summary: string;
+  changes: { files: string[]; description: string }[];
+  diagram: { type: 'sequenceDiagram' | 'flowchart'; title: string; source: string } | null;
+  files: Record<string, string>;
+  /** The open findings the comment listed, for the next review to carry on unchanged files. */
+  open?: {
+    path: string;
+    line: number;
+    severity: 'P0' | 'P1' | 'P2';
+    kind: string;
+    title: string;
+    body: string;
+    inline: boolean;
+  }[];
+}
+
 /**
  * A code review of a PR (week 13), queued by the `verdictqa-review` label or an
  * `@verdictqa review` comment. Its own queue, apart from the QA jobs, so the two
@@ -182,6 +201,10 @@ export const reviews = sqliteTable('reviews', {
   summary: text('summary'),
   /** 0 (do not merge) to 5 (safe to merge), from the reviewer. */
   confidence: integer('confidence'),
+  /** One line on why the confidence is what it is. */
+  confidenceReason: text('confidence_reason'),
+  /** The PR overview (summary, changes table, diagram, per-file notes) the comment was built from. */
+  overview: text('overview', { mode: 'json' }).$type<StoredOverviewRow>(),
   /**
    * A hash of each reviewable file's diff at this commit. The next review of
    * the PR skips files whose hash is unchanged (week 14).

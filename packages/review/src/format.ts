@@ -1,6 +1,8 @@
 import type { Level } from '@qa/shared/settings';
 import type { CriterionCoverage, Finding } from './findings';
 import type { SkippedFile } from './gate';
+import type { StoredOverview } from './overview';
+import type { OpenFinding } from './score';
 
 /** Marks VerdictQA's review body, so later weeks can find and update their own review. */
 export const REVIEW_MARKER = '<!-- verdictqa:review -->';
@@ -70,6 +72,7 @@ export interface ReviewBodyInput {
   sha: string;
   /** 0 (do not merge) to 5 (safe to merge); missing when no model call was made. */
   confidence?: number;
+  confidenceReason?: string;
   /** Files whose changes were already reviewed at an earlier commit. */
   unchangedFiles?: number;
   /** Findings the verifier could not confirm. */
@@ -91,6 +94,7 @@ export function reviewBody({
   reviewedFiles,
   sha,
   confidence,
+  confidenceReason,
   unchangedFiles = 0,
   rejected = 0,
   repeated = 0,
@@ -113,6 +117,8 @@ export function reviewBody({
   if (level) lines.push(levelLine(level), '');
   if (summary.trim()) lines.push(neutralize(summary.trim()), '');
   lines.push(confidence === undefined ? tally : `${tally} · merge confidence **${confidence}/5**`);
+  if (confidenceReason?.trim())
+    lines.push('', `Confidence reason: ${neutralize(confidenceReason.trim())}`);
 
   const notes = [
     rejected > 0 && `${plural(rejected, 'finding')} dropped by the verifier`,
@@ -145,55 +151,119 @@ export function reviewBody({
   return lines.join('\n');
 }
 
+/** Rows of the Changes table before the rest are counted. */
+const MAX_CHANGE_ROWS = 30;
+
 export interface ReviewSectionInput {
   level?: LevelInfo;
-  inline: Finding[];
-  general: Finding[];
+  open: OpenFinding[];
   confidence?: number;
+  confidenceReason?: string;
+  overview?: StoredOverview;
   criteria?: CriterionCoverage[];
+  skipped: SkippedFile[];
+  reviewedFiles: number;
+  /** The PR's URL: inline comment links hang off it. */
+  prUrl: string;
   reviewUrl: string;
   sha: string;
 }
 
+function findingLine(finding: OpenFinding, prUrl: string): string {
+  const where = `\`${finding.path}:${finding.line}\``;
+  let label = where;
+  if (finding.inline && finding.commentId !== undefined) {
+    label = `[${where}](${prUrl}#discussion_r${finding.commentId})`;
+  } else if (!finding.inline) {
+    label = `${where} (not inline)`;
+  }
+  return `- ${finding.severity} · ${neutralize(finding.title)} · ${label}${finding.earlier ? ' · earlier commit' : ''}`;
+}
+
+const cell = (text: string) =>
+  neutralize(text)
+    .replace(/\|/g, '\\|')
+    .replace(/\s*\n\s*/g, ' ');
+
 /**
- * The code review part of VerdictQA's one PR comment (week 16): counts,
- * confidence, which acceptance criteria the diff touches, and a link to the
- * review with the inline comments. The QA part sits above it.
+ * The code review part of VerdictQA's one PR comment: summary, confidence,
+ * the open findings with links to their inline comments, what changed, an
+ * optional diagram, acceptance criteria and the files not reviewed. The QA
+ * part sits above it.
  */
 export function reviewSection({
   level,
-  inline,
-  general,
+  open,
   confidence,
+  confidenceReason,
+  overview,
   criteria,
+  skipped,
+  reviewedFiles,
+  prUrl,
   reviewUrl,
   sha,
 }: ReviewSectionInput): string {
-  const all = [...inline, ...general];
-  const counts = (['P0', 'P1', 'P2'] as const)
-    .map((severity) => [severity, all.filter((f) => f.severity === severity).length] as const)
-    .filter(([, count]) => count > 0)
-    .map(([severity, count]) => `${count} ${severity}`)
-    .join(' · ');
-  const tally =
-    all.length === 0 ? 'No new problems found' : `${plural(all.length, 'finding')} · ${counts}`;
-  const lines = [
-    '### Code review',
-    '',
-    ...(level ? [levelLine(level), ''] : []),
-    `${tally}${confidence === undefined ? '' : ` · merge confidence **${confidence}/5**`} · [see the review](${reviewUrl})`,
-  ];
+  const lines = ['### Code review', ''];
+  if (level) lines.push(levelLine(level), '');
+  if (overview?.summary.trim()) lines.push(neutralize(overview.summary.trim()), '');
+  if (confidence !== undefined) {
+    const reason = confidenceReason?.trim();
+    lines.push(`**Confidence ${confidence}/5**${reason ? ` — ${neutralize(reason)}` : ''}`, '');
+  }
+  if (open.length === 0) {
+    lines.push(`No problems found. Checked ${plural(reviewedFiles, 'file')}.`, '');
+  } else {
+    lines.push(`**Findings** (${open.length})`, '');
+    for (const finding of open.slice(0, MAX_LISTED)) lines.push(findingLine(finding, prUrl));
+    if (open.length > MAX_LISTED) lines.push(`- …and ${open.length - MAX_LISTED} more`);
+    lines.push('');
+  }
+  if (overview && overview.changes.length > 0) {
+    lines.push('**Changes**', '', '| Files | What changed |', '| --- | --- |');
+    for (const row of overview.changes.slice(0, MAX_CHANGE_ROWS)) {
+      lines.push(
+        `| ${row.files.map((file) => `\`${file}\``).join(', ')} | ${cell(row.description)} |`,
+      );
+    }
+    if (overview.changes.length > MAX_CHANGE_ROWS) {
+      lines.push('', `…and ${overview.changes.length - MAX_CHANGE_ROWS} more files`);
+    }
+    lines.push('');
+  }
+  if (overview?.diagram) {
+    lines.push(
+      `<details><summary>Diagram: ${neutralize(overview.diagram.title)}</summary>`,
+      '',
+      '```mermaid',
+      overview.diagram.source,
+      '```',
+      '',
+      '</details>',
+      '',
+    );
+  }
   if (criteria && criteria.length > 0) {
     lines.push(
-      '',
       '**Acceptance criteria in this diff**',
       '',
       ...criteria.map(
         (item) =>
           `- ${item.touched ? '✓' : '✗'} ${neutralize(item.id)}${item.note ? `: ${neutralize(item.note)}` : ''}`,
       ),
+      '',
     );
   }
-  lines.push('', `<sub>Reviewed commit ${sha.slice(0, 7)}</sub>`);
+  if (skipped.length > 0) {
+    lines.push(
+      `<details><summary>Not reviewed: ${plural(skipped.length, 'file')}</summary>`,
+      '',
+      ...skipped.map((file) => `- \`${file.path}\`: ${file.reason}`),
+      '',
+      '</details>',
+      '',
+    );
+  }
+  lines.push(`[see the review](${reviewUrl}) · <sub>Reviewed commit ${sha.slice(0, 7)}</sub>`);
   return lines.join('\n');
 }

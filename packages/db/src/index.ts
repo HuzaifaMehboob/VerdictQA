@@ -19,6 +19,7 @@ export type {
   ReviewStatus,
   Severity,
 } from './reviews';
+export type { StoredOverviewRow } from './schema';
 export type { StoredRepoSettings } from './repo-settings';
 export { RunStore, summarizeResults } from './runs';
 export { SESSION_MAX_AGE_SECONDS, SessionStore } from './sessions';
