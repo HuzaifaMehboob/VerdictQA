@@ -3,7 +3,9 @@ import {
   COMMENT_MARKER,
   mergeComment,
   REVIEW_SECTION_MARKER,
+  untickRerun,
 } from '../src/github/comment-sections';
+import { RERUN_LABEL } from '@qa/review';
 
 const qa = `${COMMENT_MARKER}\n### VerdictQA · PD-2\n\n3/4 criteria passed`;
 const review = `${REVIEW_SECTION_MARKER}\n### Code review\n\n1 finding · 1 P0`;
@@ -42,5 +44,19 @@ describe('mergeComment', () => {
     const merged = mergeComment(qa, sneaky);
     expect(merged.match(/verdictqa:section qa/g)).toHaveLength(1);
     expect(merged).toContain('3/4 criteria passed');
+  });
+});
+
+describe('untickRerun', () => {
+  const box = (mark: string) => `${COMMENT_MARKER}\n### Code review\n\n- [${mark}] ${RERUN_LABEL}`;
+
+  it('unticks a ticked re-run box', () => {
+    expect(untickRerun(box('x'))).toBe(box(' '));
+    expect(untickRerun(box('X'))).toBe(box(' '));
+  });
+
+  it('returns undefined when there is nothing to untick', () => {
+    expect(untickRerun(box(' '))).toBeUndefined();
+    expect(untickRerun('no box')).toBeUndefined();
   });
 });

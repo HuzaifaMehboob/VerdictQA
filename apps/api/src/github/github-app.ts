@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { App } from '@octokit/app';
-import { COMMENT_MARKER, mergeComment } from './comment-sections';
+import { COMMENT_MARKER, mergeComment, untickRerun } from './comment-sections';
 import { diffFromFiles, type PullFile } from './diff-from-files';
 
 /**
@@ -40,6 +40,8 @@ export interface GitHubPort {
   changedFiles(target: PullTarget, base: string, head: string): Promise<string[]>;
   /** An advisory check on the commit; needs the App's Checks permission. */
   createCheckRun(target: PrTarget, check: NewCheckRun): Promise<void>;
+  /** Unticks the "Re-run the review" box on VerdictQA's PR comment, if it is ticked. */
+  resetRerunBox(target: PullTarget): Promise<void>;
 }
 
 export interface NewCheckRun {
@@ -95,15 +97,7 @@ export function createGitHub({
     async upsertComment({ repo, pr, installationId }, body) {
       const octokit = await client(installationId);
       const [owner, name] = repo.split('/') as [string, string];
-      let existing: { id: number | bigint; body?: string | null } | undefined;
-      for (let page = 1; !existing; page++) {
-        const { data } = await octokit.request(
-          'GET /repos/{owner}/{repo}/issues/{issue_number}/comments',
-          { owner, repo: name, issue_number: pr, per_page: 100, page },
-        );
-        existing = data.find((comment) => comment.body?.includes(COMMENT_MARKER));
-        if (data.length < 100) break;
-      }
+      const existing = await findOurComment(octokit, owner, name, pr);
       const merged = mergeComment(existing?.body ?? undefined, body);
       const response = existing
         ? await octokit.request('PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}', {
@@ -301,5 +295,38 @@ export function createGitHub({
       }
       return written;
     },
+
+    async resetRerunBox({ repo, pr, installationId }) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const existing = await findOurComment(octokit, owner, name, pr);
+      const body = existing?.body ? untickRerun(existing.body) : undefined;
+      if (!existing || body === undefined) return;
+      await octokit.request('PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}', {
+        owner,
+        repo: name,
+        comment_id: Number(existing.id),
+        body,
+      });
+    },
   };
+}
+
+type Octokit = Awaited<ReturnType<App['getInstallationOctokit']>>;
+
+/** VerdictQA's one comment on the PR (found by its marker), if it has posted one. */
+async function findOurComment(
+  octokit: Octokit,
+  owner: string,
+  name: string,
+  pr: number,
+): Promise<{ id: number | bigint; body?: string | null } | undefined> {
+  for (let page = 1; ; page++) {
+    const { data } = await octokit.request(
+      'GET /repos/{owner}/{repo}/issues/{issue_number}/comments',
+      { owner, repo: name, issue_number: pr, per_page: 100, page },
+    );
+    const found = data.find((comment) => comment.body?.includes(COMMENT_MARKER));
+    if (found || data.length < 100) return found;
+  }
 }

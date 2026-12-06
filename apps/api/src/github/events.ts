@@ -1,5 +1,6 @@
 import { findIssueKey } from '@qa/engine';
-import { LEVEL_LABEL } from '@qa/review';
+import { isRerunTicked, LEVEL_LABEL } from '@qa/review';
+import { COMMENT_MARKER } from './comment-sections';
 import type { Level } from '@qa/shared/settings';
 import { z } from 'zod';
 
@@ -70,12 +71,45 @@ const issueCommentEvent = z.object({
   repository: z.object({ full_name: z.string() }),
   issue: z.object({ number: z.number(), pull_request: z.object({}).passthrough().optional() }),
   comment: z.object({ body: z.string().nullable(), user: z.object({ type: z.string() }) }),
+  /** Who made the change; on an edit, the person who ticked the box (not the comment's author). */
+  sender: z.object({ type: z.string() }).optional(),
+  changes: z.object({ body: z.object({ from: z.string() }).optional() }).optional(),
 });
+
+/**
+ * Someone ticked the "Re-run the review" box on VerdictQA's own PR comment:
+ * the box was unticked before this edit and is ticked now. GitHub lets only
+ * people with write access tick a box in another user's comment.
+ */
+function ticksRerunBox(event: z.infer<typeof issueCommentEvent>): boolean {
+  const body = event.comment.body ?? '';
+  const before = event.changes?.body?.from;
+  return (
+    event.sender?.type !== 'Bot' &&
+    body.includes(COMMENT_MARKER) &&
+    before !== undefined &&
+    isRerunTicked(body) &&
+    !isRerunTicked(before)
+  );
+}
 
 function decideComment(payload: unknown): ReviewDecision {
   const parsed = issueCommentEvent.safeParse(payload);
   if (!parsed.success) return { kind: 'ignore', reason: 'unexpected issue_comment payload' };
   const { action, installation, repository, issue, comment } = parsed.data;
+  if (action === 'edited') {
+    if (!issue.pull_request || !ticksRerunBox(parsed.data))
+      return { kind: 'ignore', reason: 'edit does not tick the re-run box' };
+    return {
+      kind: 'review',
+      review: {
+        repo: repository.full_name,
+        pr: issue.number,
+        installationId: installation.id,
+        trigger: 'comment',
+      },
+    };
+  }
   if (action !== 'created')
     return { kind: 'ignore', reason: `issue_comment.${action} is not handled` };
   if (!issue.pull_request) return { kind: 'ignore', reason: 'comment on an issue, not a PR' };

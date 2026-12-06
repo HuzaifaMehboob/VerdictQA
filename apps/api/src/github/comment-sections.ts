@@ -1,3 +1,5 @@
+import { RERUN_LABEL } from '@qa/review';
+
 /**
  * VerdictQA's one PR comment (week 16) holds two sections, the QA results and
  * the code review summary. Each flow replaces only its own section, so the
@@ -50,4 +52,15 @@ export function mergeComment(existing: string | undefined, incoming: string): st
     (name) => `${open(name)}\n${sections[name]}\n${close(name)}`,
   );
   return [COMMENT_MARKER, ...parts].join('\n\n');
+}
+
+const TICKED_RERUN = new RegExp(`^(\\s*[-*] )\\[[xX]\\]( ${RERUN_LABEL}\\b)`, 'm');
+
+/**
+ * The comment with its ticked "Re-run the review" box unticked, so it can be
+ * used again; undefined when the box isn't ticked. Used when a re-run found
+ * nothing new and so leaves the rest of the comment as it is.
+ */
+export function untickRerun(body: string): string | undefined {
+  return TICKED_RERUN.test(body) ? body.replace(TICKED_RERUN, '$1[ ]$2') : undefined;
 }

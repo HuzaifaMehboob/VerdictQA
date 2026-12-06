@@ -265,5 +265,15 @@ export function reviewSection({
     );
   }
   lines.push(`[see the review](${reviewUrl}) · <sub>Reviewed commit ${sha.slice(0, 7)}</sub>`);
+  lines.push('', `- [ ] ${RERUN_LABEL}`);
   return lines.join('\n');
+}
+
+/** The task-list box at the end of the review section: ticking it asks for a new review. */
+export const RERUN_LABEL = 'Re-run the review';
+const RERUN_TICKED = new RegExp(`^\\s*[-*] \\[[xX]\\] ${RERUN_LABEL}\\b`, 'm');
+
+/** Whether a comment body has the re-run box ticked. */
+export function isRerunTicked(body: string): boolean {
+  return RERUN_TICKED.test(body);
 }
