@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { levelLine, reviewBody, reviewSection } from '../src';
+import { isRerunTicked, levelLine, RERUN_LABEL, reviewBody, reviewSection } from '../src';
 import type { LevelInfo, OpenFinding, StoredOverview } from '../src';
 
 const base: LevelInfo = { level: 'medium', source: 'auto', reasons: [], notes: [] };
@@ -188,7 +188,8 @@ describe('reviewSection', () => {
     const text = reviewSection({ ...section, skipped: [{ path: 'x.lock', reason: 'lockfile' }] });
     expect(text).toContain('<summary>Not reviewed: 1 file</summary>');
     expect(text).toContain('- `x.lock`: lockfile');
-    expect(text.split('\n').at(-1)).toBe(
+    // The re-run box follows the link, after a blank line.
+    expect(text.split('\n').at(-3)).toBe(
       '[see the review](https://github.com/o/r/pull/8#pullrequestreview-1) · <sub>Reviewed commit abcdef1</sub>',
     );
   });
@@ -210,5 +211,22 @@ describe('reviewBody confidence reason', () => {
     expect(reviewBody({ ...body, confidence: 3, confidenceReason: '' })).not.toContain(
       'Confidence reason',
     );
+  });
+});
+
+describe('re-run box', () => {
+  it('ends the review section with an unticked re-run box', () => {
+    const body = reviewSection(section);
+    expect(body.trimEnd().endsWith(`- [ ] ${RERUN_LABEL}`)).toBe(true);
+    expect(isRerunTicked(body)).toBe(false);
+  });
+
+  it('knows when the box is ticked', () => {
+    expect(isRerunTicked(`text\n- [x] ${RERUN_LABEL}`)).toBe(true);
+    expect(isRerunTicked(`text\n- [X] ${RERUN_LABEL}`)).toBe(true);
+    expect(isRerunTicked(`text\n- [ ] ${RERUN_LABEL}`)).toBe(false);
+    expect(isRerunTicked('no box here')).toBe(false);
+    expect(isRerunTicked(`- [x] ${RERUN_LABEL} later, said someone`)).toBe(true);
+    expect(isRerunTicked(`I typed [x] ${RERUN_LABEL} in prose`)).toBe(false);
   });
 });

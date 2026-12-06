@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { COMMENT_MARKER } from '../src/github/comment-sections';
 import { decideEvent, decideReview, READY_LABEL, REVIEW_LABEL } from '../src/github/events';
+import { RERUN_LABEL } from '@qa/review';
 
 /** A pull_request payload with only the fields the decision reads. */
 const pullRequest = ({
@@ -183,5 +185,52 @@ describe('decideEvent', () => {
       kind: 'ignore',
       reason: 'unexpected pull_request payload',
     });
+  });
+});
+
+describe('re-run box', () => {
+  const ours = (box: ' ' | 'x') =>
+    `${COMMENT_MARKER}\n### Code review\n\nNo problems found.\n\n- [${box}] ${RERUN_LABEL}`;
+  const edited = ({
+    body = ours('x'),
+    from = ours(' ') as string | null,
+    sender = 'User',
+    pullRequest = true,
+  } = {}) => ({
+    action: 'edited',
+    installation: { id: 4242 },
+    repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
+    issue: { number: 7, ...(pullRequest && { pull_request: { url: 'x' } }) },
+    comment: { body, user: { type: 'Bot' } },
+    sender: { type: sender },
+    ...(from !== null && { changes: { body: { from } } }),
+  });
+
+  it('queues a review when someone ticks the box on our comment', () => {
+    expect(decideReview('issue_comment', edited())).toEqual({
+      kind: 'review',
+      review: { repo: 'HuzaifaMehboob/VerdictQA', pr: 7, installationId: 4242, trigger: 'comment' },
+    });
+  });
+
+  it('ignores edits that do not tick the box', () => {
+    // Already ticked before the edit.
+    expect(decideReview('issue_comment', edited({ from: ours('x') })).kind).toBe('ignore');
+    // Unticked.
+    expect(decideReview('issue_comment', edited({ body: ours(' '), from: ours('x') })).kind).toBe(
+      'ignore',
+    );
+    // No previous body to compare with.
+    expect(decideReview('issue_comment', edited({ from: null })).kind).toBe('ignore');
+  });
+
+  it('ignores bots, other comments and issues', () => {
+    expect(decideReview('issue_comment', edited({ sender: 'Bot' })).kind).toBe('ignore');
+    const theirs = `Their notes\n- [x] ${RERUN_LABEL}`;
+    expect(
+      decideReview('issue_comment', edited({ body: theirs, from: theirs.replace('[x]', '[ ]') }))
+        .kind,
+    ).toBe('ignore');
+    expect(decideReview('issue_comment', edited({ pullRequest: false })).kind).toBe('ignore');
   });
 });

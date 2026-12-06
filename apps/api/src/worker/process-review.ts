@@ -318,7 +318,8 @@ async function afterReview(
     });
   }
 
-  // Nothing new reviewed (no model call): the PR comment is still right, leave it.
+  // Nothing new reviewed (no model call): the PR comment is still right, leave it
+  // (reviewOnce unticks its "Re-run the review" box).
   if (result.files.length > 0) {
     await deps.github.upsertComment(
       target,
@@ -374,6 +375,7 @@ export async function reviewOnce(store: ReviewStore, deps: ReviewDeps): Promise<
   if (!review.repoEnabled) {
     store.skip(review.id, 'the agent is switched off for this repo');
     log(`review ${review.id}: skipped, the agent is switched off for ${review.repo}`);
+    await untickRerun(review, deps);
     return true;
   }
 
@@ -389,13 +391,28 @@ export async function reviewOnce(store: ReviewStore, deps: ReviewDeps): Promise<
     log(
       `review ${review.id}: crashed (${message}); ${status === 'failed' ? 'giving up' : 'will retry'}`,
     );
-    if (status === 'failed') {
-      await notifyFailure(review, message, deps).catch((notifyError: Error) =>
-        log(`review ${review.id}: could not report the failure: ${notifyError.message}`),
-      );
-    }
+    // A crash that will be retried leaves the box ticked: the request is still pending.
+    if (status !== 'failed') return true;
+    await notifyFailure(review, message, deps).catch((notifyError: Error) =>
+      log(`review ${review.id}: could not report the failure: ${notifyError.message}`),
+    );
   }
+  await untickRerun(review, deps);
   return true;
+}
+
+/**
+ * A requested review is over (done, skipped, or given up): untick the
+ * "Re-run the review" box on the PR comment so it can be used again. Only a
+ * comment request can come from the box; a failure here is only logged.
+ */
+async function untickRerun(review: Review, deps: ReviewDeps): Promise<void> {
+  if (review.trigger !== 'comment') return;
+  await deps.github
+    .resetRerunBox(review)
+    .catch((error: Error) =>
+      deps.log?.(`review ${review.id}: could not untick the re-run box: ${error.message}`),
+    );
 }
 
 async function notifyFailure(review: Review, message: string, deps: ReviewDeps): Promise<void> {

@@ -27,6 +27,8 @@ export {
   REVIEW_MARKER,
   reviewBody,
   reviewSection,
+  isRerunTicked,
+  RERUN_LABEL,
 } from './format';
 export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';

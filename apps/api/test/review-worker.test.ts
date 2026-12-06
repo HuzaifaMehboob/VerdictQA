@@ -53,6 +53,7 @@ describe('reviewOnce', () => {
     root = mkdtempSync(path.join(tmpdir(), 'qa-review-'));
     github = {
       upsertComment: vi.fn(async () => 'https://github.com/acme/shop/pull/8#issuecomment-1'),
+      resetRerunBox: vi.fn(async () => {}),
       downloadDir: vi.fn(),
       getPullRequest: vi.fn(async () => ({
         title: 'Add tax',
@@ -498,6 +499,8 @@ describe('reviewOnce', () => {
       await reviewOnce(store, deps);
       expect(github.createReview).toHaveBeenCalledTimes(2);
       expect(github.upsertComment).toHaveBeenCalledOnce();
+      // A ticked re-run box is unticked so it can be used again.
+      expect(github.resetRerunBox).toHaveBeenCalledOnce();
     });
 
     it('never brings back a resolved finding, and counts the whole PR', async () => {
@@ -671,6 +674,47 @@ describe('reviewOnce', () => {
     expect(github.createReview.mock.calls[0]![1]).toMatchObject({
       comments: [],
       body: expect.stringContaining('Could not review this PR after 3 attempts: Claude is down'),
+    });
+  });
+
+  describe('re-run box after a requested review', () => {
+    const requested = expect.objectContaining({ repo: REPO, pr: 8, installationId: 7 });
+
+    it('unticks the box when the review stops at the monthly budget', async () => {
+      deps.config = { ...deps.config, review: { ...deps.config.review, monthlyCalls: 2 } };
+      await reviewOnce(store, deps); // label: uses the budget, no box to untick
+      expect(github.resetRerunBox).not.toHaveBeenCalled();
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(github.resetRerunBox).toHaveBeenCalledExactlyOnceWith(requested);
+    });
+
+    it('unticks the box when the repo is switched off', async () => {
+      setRepoEnabled(db, REPO, 7, false);
+      await reviewOnce(store, deps);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(github.resetRerunBox).toHaveBeenCalledExactlyOnceWith(requested);
+    });
+
+    it('keeps the box ticked while a crash is retried, unticks it when giving up', async () => {
+      claude.mockRejectedValue(new Error('Claude is down'));
+      for (let attempt = 1; attempt <= 3; attempt++) await reviewOnce(store, deps);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      await reviewOnce(store, deps);
+      expect(github.resetRerunBox).not.toHaveBeenCalled();
+      await reviewOnce(store, deps);
+      expect(github.resetRerunBox).toHaveBeenCalledExactlyOnceWith(requested);
+    });
+
+    it('a failing untick never fails the review', async () => {
+      github.resetRerunBox.mockRejectedValue(new Error('GitHub is down'));
+      await reviewOnce(store, deps);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(github.resetRerunBox).toHaveBeenCalledOnce();
+      expect(store.get(2)).toMatchObject({ status: 'done' });
     });
   });
 
