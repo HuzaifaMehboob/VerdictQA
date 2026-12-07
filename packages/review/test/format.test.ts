@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isRerunTicked, levelLine, RERUN_LABEL, reviewBody, reviewSection } from '../src';
+import {
+  actionsBlock,
+  levelLine,
+  reviewBody,
+  reviewSection,
+  statusRegion,
+  untickActions,
+} from '../src';
 import type { LevelInfo, OpenFinding, StoredOverview } from '../src';
 
 const base: LevelInfo = { level: 'medium', source: 'auto', reasons: [], notes: [] };
@@ -188,8 +195,8 @@ describe('reviewSection', () => {
     const text = reviewSection({ ...section, skipped: [{ path: 'x.lock', reason: 'lockfile' }] });
     expect(text).toContain('<summary>Not reviewed: 1 file</summary>');
     expect(text).toContain('- `x.lock`: lockfile');
-    // The re-run box follows the link, after a blank line.
-    expect(text.split('\n').at(-3)).toBe(
+    // The Actions follow the link, after a blank line.
+    expect(text.split('\n').at(-7)).toBe(
       '[see the review](https://github.com/o/r/pull/8#pullrequestreview-1) · <sub>Reviewed commit abcdef1</sub>',
     );
   });
@@ -214,19 +221,16 @@ describe('reviewBody confidence reason', () => {
   });
 });
 
-describe('re-run box', () => {
-  it('ends the review section with an unticked re-run box', () => {
+describe('review section status and actions', () => {
+  it('starts with the reviewed status and ends with the four unticked boxes', () => {
     const body = reviewSection(section);
-    expect(body.trimEnd().endsWith(`- [ ] ${RERUN_LABEL}`)).toBe(true);
-    expect(isRerunTicked(body)).toBe(false);
+    expect(body.startsWith(statusRegion({ state: 'reviewed', sha: section.sha }))).toBe(true);
+    expect(body.trimEnd().endsWith(actionsBlock())).toBe(true);
+    expect(untickActions(body)).toBe(body);
   });
 
-  it('knows when the box is ticked', () => {
-    expect(isRerunTicked(`text\n- [x] ${RERUN_LABEL}`)).toBe(true);
-    expect(isRerunTicked(`text\n- [X] ${RERUN_LABEL}`)).toBe(true);
-    expect(isRerunTicked(`text\n- [ ] ${RERUN_LABEL}`)).toBe(false);
-    expect(isRerunTicked('no box here')).toBe(false);
-    expect(isRerunTicked(`- [x] ${RERUN_LABEL} later, said someone`)).toBe(true);
-    expect(isRerunTicked(`I typed [x] ${RERUN_LABEL} in prose`)).toBe(false);
+  it('uses the status it is given', () => {
+    const body = reviewSection({ ...section, status: { state: 'queued', sha: 'abcdef123' } });
+    expect(body.startsWith(statusRegion({ state: 'queued', sha: 'abcdef123' }))).toBe(true);
   });
 });

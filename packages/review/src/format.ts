@@ -3,6 +3,7 @@ import type { CriterionCoverage, Finding } from './findings';
 import type { SkippedFile } from './gate';
 import type { StoredOverview } from './overview';
 import type { OpenFinding } from './score';
+import { actionsBlock, statusRegion, type ReviewStatus } from './status';
 
 /** Marks VerdictQA's review body, so later weeks can find and update their own review. */
 export const REVIEW_MARKER = '<!-- verdictqa:review -->';
@@ -16,7 +17,11 @@ const MAX_LISTED = 20;
  * forged inside a finding.
  */
 export function neutralize(text: string): string {
-  return text.replace(/@(?=[A-Za-z0-9-])/g, '@​').replaceAll(REVIEW_MARKER, '');
+  return text
+    .replace(/@(?=[A-Za-z0-9-])/g, '@​')
+    .replaceAll(REVIEW_MARKER, '')
+    .replaceAll('<!-- verdictqa:status -->', '')
+    .replaceAll('<!-- verdictqa:status-end -->', '');
 }
 
 /**
@@ -167,6 +172,8 @@ export interface ReviewSectionInput {
   prUrl: string;
   reviewUrl: string;
   sha: string;
+  /** Where the review is; defaults to reviewed at `sha`. */
+  status?: ReviewStatus;
 }
 
 function findingLine(finding: OpenFinding, prUrl: string): string {
@@ -203,8 +210,9 @@ export function reviewSection({
   prUrl,
   reviewUrl,
   sha,
+  status = { state: 'reviewed', sha },
 }: ReviewSectionInput): string {
-  const lines = ['### Code review', ''];
+  const lines = [statusRegion(status), '', '### Code review', ''];
   if (level) lines.push(levelLine(level), '');
   if (overview?.summary.trim()) lines.push(neutralize(overview.summary.trim()), '');
   if (confidence !== undefined) {
@@ -265,15 +273,6 @@ export function reviewSection({
     );
   }
   lines.push(`[see the review](${reviewUrl}) · <sub>Reviewed commit ${sha.slice(0, 7)}</sub>`);
-  lines.push('', `- [ ] ${RERUN_LABEL}`);
+  lines.push('', actionsBlock());
   return lines.join('\n');
-}
-
-/** The task-list box at the end of the review section: ticking it asks for a new review. */
-export const RERUN_LABEL = 'Re-run the review';
-const RERUN_TICKED = new RegExp(`^\\s*[-*] \\[[xX]\\] ${RERUN_LABEL}\\b`, 'm');
-
-/** Whether a comment body has the re-run box ticked. */
-export function isRerunTicked(body: string): boolean {
-  return RERUN_TICKED.test(body);
 }

@@ -27,9 +27,20 @@ export {
   REVIEW_MARKER,
   reviewBody,
   reviewSection,
-  isRerunTicked,
-  RERUN_LABEL,
 } from './format';
+export {
+  ACTION_LABELS,
+  actionsBlock,
+  isTerminal,
+  replaceStatus,
+  statusLine,
+  STATUS_END,
+  STATUS_START,
+  statusRegion,
+  tickedAction,
+  untickActions,
+} from './status';
+export type { ReviewStatus } from './status';
 export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';

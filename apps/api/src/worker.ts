@@ -16,7 +16,7 @@ import { parseWorkerEnv } from './env';
 import { createGitHub } from './github/github-app';
 import { repoRoot } from './root';
 import { workOnce, type WorkerDeps } from './worker/process-job';
-import { reviewOnce, type ReviewDeps } from './worker/process-review';
+import { announceQueued, reviewOnce, type ReviewDeps } from './worker/process-review';
 
 const IDLE_MS = 2000;
 
@@ -100,7 +100,11 @@ process.on('SIGINT', () => {
   stopping = true;
 });
 
+// Reviews whose "Queued" status this process already wrote.
+const announced = new Set<number>();
 while (!stopping) {
+  // Every new review shows "Queued" on its PR at once, even while other work runs.
+  await announceQueued(reviewStore, reviewDeps, announced);
   // QA jobs first; a review runs when no job is waiting.
   const worked = (await workOnce(store, deps)) || (await reviewOnce(reviewStore, reviewDeps));
   if (!worked) await new Promise((resolve) => setTimeout(resolve, IDLE_MS));

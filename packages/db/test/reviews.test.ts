@@ -25,6 +25,17 @@ describe('ReviewStore', () => {
     expect(store.takeNext()).toBeUndefined();
   });
 
+  it('lists the queued reviews, oldest first, without taking them', () => {
+    const first = store.add(review);
+    const second = store.add({ ...review, pr: 9 });
+    const third = store.add({ ...review, pr: 10 });
+    store.takeNext();
+    expect(store.queued().map((r) => r.id)).toEqual([second.id, third.id]);
+    expect(store.queued()[0]).toMatchObject({ repo: REPO, pr: 9, installationId: 7 });
+    expect(store.get(first.id)?.status).toBe('running');
+    expect(store.get(second.id)?.status).toBe('queued');
+  });
+
   it('does not queue the same PR twice while one is waiting', () => {
     const first = store.add(review);
     expect(store.add({ ...review, trigger: 'comment' }).id).toBe(first.id);

@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { App } from '@octokit/app';
-import { COMMENT_MARKER, mergeComment, untickRerun } from './comment-sections';
+import type { ReviewStatus } from '@qa/review';
+import { COMMENT_MARKER, mergeComment, withReviewStatus } from './comment-sections';
 import { diffFromFiles, type PullFile } from './diff-from-files';
 
 /**
@@ -40,8 +41,12 @@ export interface GitHubPort {
   changedFiles(target: PullTarget, base: string, head: string): Promise<string[]>;
   /** An advisory check on the commit; needs the App's Checks permission. */
   createCheckRun(target: PrTarget, check: NewCheckRun): Promise<void>;
-  /** Unticks the "Re-run the review" box on VerdictQA's PR comment, if it is ticked. */
-  resetRerunBox(target: PullTarget): Promise<void>;
+  /**
+   * Sets the status line at the top of VerdictQA's review section (creating the
+   * comment when there is none), keeping the results; a finished status also
+   * unticks the Actions boxes.
+   */
+  setReviewStatus(target: PullTarget, status: ReviewStatus): Promise<void>;
 }
 
 export interface NewCheckRun {
@@ -296,18 +301,26 @@ export function createGitHub({
       return written;
     },
 
-    async resetRerunBox({ repo, pr, installationId }) {
+    async setReviewStatus({ repo, pr, installationId }, status) {
       const octokit = await client(installationId);
       const [owner, name] = repo.split('/') as [string, string];
       const existing = await findOurComment(octokit, owner, name, pr);
-      const body = existing?.body ? untickRerun(existing.body) : undefined;
-      if (!existing || body === undefined) return;
-      await octokit.request('PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}', {
-        owner,
-        repo: name,
-        comment_id: Number(existing.id),
-        body,
-      });
+      const body = withReviewStatus(existing?.body ?? undefined, status);
+      if (existing) {
+        await octokit.request('PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}', {
+          owner,
+          repo: name,
+          comment_id: Number(existing.id),
+          body,
+        });
+      } else {
+        await octokit.request('POST /repos/{owner}/{repo}/issues/{issue_number}/comments', {
+          owner,
+          repo: name,
+          issue_number: pr,
+          body,
+        });
+      }
     },
   };
 }

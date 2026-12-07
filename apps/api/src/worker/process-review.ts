@@ -29,6 +29,7 @@ import {
   type LevelInfo,
   type LevelProfile,
   type ReviewResult,
+  type ReviewStatus,
 } from '@qa/review';
 import { withRepoSettings, type LoadedConfig, type RepoSettings } from '@qa/shared';
 import {
@@ -83,18 +84,29 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
     const pull = await deps.github.getPullRequest(review);
     const comments = await syncReactions(review, deps, { onlyThisPr: true });
     const findings = await recordAddressed(review, pull.headSha, deps);
-    return skip(review, deps, `feedback recorded (${comments} comments, ${findings} findings)`);
+    return skip(
+      review,
+      deps,
+      `feedback recorded (${comments} comments, ${findings} findings)`,
+      true,
+    );
   }
 
-  if (!settings.enabled) return skip(review, deps, 'code review is off in the repo settings');
+  // A push the settings turn off stays quiet; a request is told why it was skipped.
+  if (!settings.enabled) {
+    return skip(review, deps, 'code review is off in the repo settings', review.trigger === 'push');
+  }
   if (review.trigger === 'push' && !settings.onPush) {
-    return skip(review, deps, 'reviews on push are off in the repo settings');
+    return skip(review, deps, 'reviews on push are off in the repo settings', true);
   }
 
   const pull = await deps.github.getPullRequest(review);
   const target = { ...review, sha: pull.headSha };
+  const running = (step: string) =>
+    setStatus(review, { state: 'running', sha: pull.headSha, step }, deps);
 
-  // The monthly budget: a push stays quiet, an explicit request gets told why.
+  // The monthly budget: a push gets no review body (its status says why), an
+  // explicit request also gets a short review saying why.
   const left =
     settings.monthlyCalls === undefined
       ? Number.POSITIVE_INFINITY
@@ -110,6 +122,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       comments: [],
     });
     deps.reviews.skip(review.id, reason);
+    await setStatus(review, { state: 'skipped', reason }, deps);
     return reviewUrl;
   }
 
@@ -172,12 +185,14 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       repoDir: dir,
       previous,
       log,
+      onStep: running,
     });
 
     // A push that only re-sent reviewed changes gets no new review (no noise, no calls).
     if (review.trigger === 'push' && result.files.length === 0) {
       deps.reviews.skip(review.id, 'no new changes to review');
       log(`review ${review.id}: nothing new since the last review, nothing posted`);
+      await setStatus(review, { state: 'unchanged', sha: pull.headSha }, deps);
       return undefined;
     }
 
@@ -188,6 +203,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       sha: pull.headSha,
       level: info,
     });
+    await running('Posting the review');
     const reviewUrl = await deps.github.createReview(target, {
       body,
       comments: result.inline.map((finding) => ({
@@ -217,9 +233,11 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       `review ${review.id}: ${result.inline.length} inline, ${result.general.length} in summary, ${total.calls} model call(s)`,
     );
     // The review is posted: what follows must never fail the job (a retry would post it twice).
-    await afterReview(review, target, reviewUrl, result, info, deps).catch((error: Error) =>
-      log(`review ${review.id}: follow-up step failed: ${error.message}`),
-    );
+    await afterReview(review, target, reviewUrl, result, info, deps).catch(async (error: Error) => {
+      log(`review ${review.id}: follow-up step failed: ${error.message}`);
+      // The review is posted: never leave the comment saying "Reviewing".
+      await setStatus(review, { state: 'reviewed', sha: pull.headSha }, deps);
+    });
     return reviewUrl;
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -318,9 +336,11 @@ async function afterReview(
     });
   }
 
-  // Nothing new reviewed (no model call): the PR comment is still right, leave it
-  // (reviewOnce unticks its "Re-run the review" box).
-  if (result.files.length > 0) {
+  // Nothing new reviewed (no model call): the PR comment's results are still
+  // right; only its status says so.
+  if (result.files.length === 0) {
+    await setStatus(review, { state: 'unchanged', sha: target.sha }, deps);
+  } else {
     await deps.github.upsertComment(
       target,
       `${REVIEW_SECTION_MARKER}\n${reviewSection({
@@ -336,6 +356,7 @@ async function afterReview(
         prUrl: reviewUrl.replace(/#.*$/, ''),
         reviewUrl,
         sha: target.sha,
+        status: { state: 'reviewed', sha: target.sha },
       })}`,
     );
   }
@@ -357,10 +378,58 @@ async function afterReview(
   }
 }
 
-function skip(review: Review, deps: ReviewDeps, reason: string): undefined {
+/** Closes a review that will not run; the PR comment says why unless `quiet`. */
+async function skip(
+  review: Review,
+  deps: ReviewDeps,
+  reason: string,
+  quiet = false,
+): Promise<undefined> {
   deps.reviews.skip(review.id, reason);
   deps.log?.(`review ${review.id}: skipped, ${reason}`);
+  if (!quiet) await setStatus(review, { state: 'skipped', reason }, deps);
   return undefined;
+}
+
+/**
+ * Shows where a review is in the status line of VerdictQA's PR comment. The
+ * one place a status is written: a failure is only logged, never fails the job.
+ */
+async function setStatus(review: Review, status: ReviewStatus, deps: ReviewDeps): Promise<void> {
+  try {
+    await deps.github.setReviewStatus(review, status);
+  } catch (error) {
+    deps.log?.(
+      `review ${review.id}: could not update the status (${status.state}): ${(error as Error).message}`,
+    );
+  }
+}
+
+/**
+ * Shows "Queued" on each waiting review not announced yet by this process
+ * (`announced` is kept between calls). Closed PRs and pushes the repo or its
+ * settings turn off stay quiet: they will be skipped without a word.
+ */
+export async function announceQueued(
+  store: ReviewStore,
+  deps: ReviewDeps,
+  announced: Set<number>,
+): Promise<void> {
+  for (const review of store.queued()) {
+    if (announced.has(review.id)) continue;
+    announced.add(review.id);
+    const settings = withRepoSettings(deps.config, deps.repoSettings?.(review.repo)).review;
+    const quiet =
+      review.trigger === 'closed' ||
+      (review.trigger === 'push' && (!review.repoEnabled || !settings.enabled || !settings.onPush));
+    if (quiet) continue;
+    try {
+      const pull = await deps.github.getPullRequest(review);
+      await setStatus(review, { state: 'queued', sha: pull.headSha }, deps);
+    } catch (error) {
+      deps.log?.(`review ${review.id}: could not announce it: ${(error as Error).message}`);
+    }
+  }
 }
 
 /**
@@ -373,9 +442,13 @@ export async function reviewOnce(store: ReviewStore, deps: ReviewDeps): Promise<
   const review = store.takeNext();
   if (!review) return false;
   if (!review.repoEnabled) {
-    store.skip(review.id, 'the agent is switched off for this repo');
+    const reason = 'the agent is switched off for this repo';
+    store.skip(review.id, reason);
     log(`review ${review.id}: skipped, the agent is switched off for ${review.repo}`);
-    await untickRerun(review, deps);
+    // Only a request is told; a push or a closed PR stays quiet.
+    if (review.trigger === 'label' || review.trigger === 'comment') {
+      await setStatus(review, { state: 'skipped', reason }, deps);
+    }
     return true;
   }
 
@@ -391,28 +464,27 @@ export async function reviewOnce(store: ReviewStore, deps: ReviewDeps): Promise<
     log(
       `review ${review.id}: crashed (${message}); ${status === 'failed' ? 'giving up' : 'will retry'}`,
     );
-    // A crash that will be retried leaves the box ticked: the request is still pending.
-    if (status !== 'failed') return true;
+    // A closed PR only records feedback: it has no status to show.
+    const showStatus = review.trigger !== 'closed';
+    const shown = deps.mask(message).slice(0, 300);
+    if (status !== 'failed') {
+      if (showStatus) {
+        await setStatus(
+          review,
+          { state: 'retrying', attempt: review.attempts + 1, of: MAX_ATTEMPTS, error: shown },
+          deps,
+        );
+      }
+      return true;
+    }
     await notifyFailure(review, message, deps).catch((notifyError: Error) =>
       log(`review ${review.id}: could not report the failure: ${notifyError.message}`),
     );
+    if (showStatus) {
+      await setStatus(review, { state: 'failed', attempts: review.attempts, error: shown }, deps);
+    }
   }
-  await untickRerun(review, deps);
   return true;
-}
-
-/**
- * A requested review is over (done, skipped, or given up): untick the
- * "Re-run the review" box on the PR comment so it can be used again. Only a
- * comment request can come from the box; a failure here is only logged.
- */
-async function untickRerun(review: Review, deps: ReviewDeps): Promise<void> {
-  if (review.trigger !== 'comment') return;
-  await deps.github
-    .resetRerunBox(review)
-    .catch((error: Error) =>
-      deps.log?.(`review ${review.id}: could not untick the re-run box: ${error.message}`),
-    );
 }
 
 async function notifyFailure(review: Review, message: string, deps: ReviewDeps): Promise<void> {

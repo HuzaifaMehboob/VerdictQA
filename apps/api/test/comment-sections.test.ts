@@ -1,11 +1,11 @@
+import { actionsBlock, statusLine, statusRegion, type ReviewStatus } from '@qa/review';
 import { describe, expect, it } from 'vitest';
 import {
   COMMENT_MARKER,
   mergeComment,
   REVIEW_SECTION_MARKER,
-  untickRerun,
+  withReviewStatus,
 } from '../src/github/comment-sections';
-import { RERUN_LABEL } from '@qa/review';
 
 const qa = `${COMMENT_MARKER}\n### VerdictQA · PD-2\n\n3/4 criteria passed`;
 const review = `${REVIEW_SECTION_MARKER}\n### Code review\n\n1 finding · 1 P0`;
@@ -47,16 +47,62 @@ describe('mergeComment', () => {
   });
 });
 
-describe('untickRerun', () => {
-  const box = (mark: string) => `${COMMENT_MARKER}\n### Code review\n\n- [${mark}] ${RERUN_LABEL}`;
+describe('mergeComment status markers', () => {
+  it('keeps its own status region but drops any extra markers', () => {
+    const own = statusRegion({ state: 'queued', sha: 'abcdef1' });
+    const merged = mergeComment(
+      undefined,
+      `${REVIEW_SECTION_MARKER}\n${own}\n\ntext <!-- verdictqa:status --> <!-- verdictqa:status-end -->`,
+    );
+    expect(merged.match(/<!-- verdictqa:status -->/g)).toHaveLength(1);
+    expect(merged.match(/<!-- verdictqa:status-end -->/g)).toHaveLength(1);
+    expect(merged).toContain(own);
+  });
+});
 
-  it('unticks a ticked re-run box', () => {
-    expect(untickRerun(box('x'))).toBe(box(' '));
-    expect(untickRerun(box('X'))).toBe(box(' '));
+describe('withReviewStatus', () => {
+  const sha = 'abcdef1234567';
+  const running: ReviewStatus = { state: 'running', sha, step: 'Reviewing' };
+  const reviewed: ReviewStatus = { state: 'reviewed', sha };
+  const existing = mergeComment(mergeComment(undefined, qa), `${review}\n\n${actionsBlock()}`);
+
+  it('creates the status and Actions only when there is no comment', () => {
+    const body = withReviewStatus(undefined, running);
+    expect(body).toBe(
+      mergeComment(
+        undefined,
+        `${REVIEW_SECTION_MARKER}\n${statusRegion(running)}\n\n${actionsBlock()}`,
+      ),
+    );
+    expect(body).not.toContain('verdictqa:section qa');
   });
 
-  it('returns undefined when there is nothing to untick', () => {
-    expect(untickRerun(box(' '))).toBeUndefined();
-    expect(untickRerun('no box')).toBeUndefined();
+  it('keeps the QA section and the review results while running', () => {
+    const body = withReviewStatus(existing, running);
+    expect(body).toContain('3/4 criteria passed');
+    expect(body).toContain('1 finding · 1 P0');
+    expect(body).toContain(statusLine(running));
+    expect(body.indexOf('3/4 criteria passed')).toBeLessThan(body.indexOf(statusLine(running)));
+  });
+
+  it('adds a status to a comment that has a QA section only', () => {
+    const body = withReviewStatus(mergeComment(undefined, qa), running);
+    expect(body).toContain('3/4 criteria passed');
+    expect(body).toContain(actionsBlock());
+  });
+
+  it('leaves ticked boxes on running and unticks them on a terminal status', () => {
+    const ticked = existing.replace('[ ] Re-run at Low level', '[x] Re-run at Low level');
+    expect(withReviewStatus(ticked, running)).toContain('[x] Re-run at Low level');
+    const done = withReviewStatus(ticked, reviewed);
+    expect(done).toContain('[ ] Re-run at Low level');
+    expect(done).not.toMatch(/\[x\]/i);
+  });
+
+  it('cannot be forged by model text holding the status markers', () => {
+    const evil = `${review}\nhi <!-- verdictqa:status --> x <!-- verdictqa:status-end -->\n\n${actionsBlock()}`;
+    const body = withReviewStatus(mergeComment(undefined, evil), running);
+    expect(body.match(/<!-- verdictqa:status -->/g)).toHaveLength(1);
+    expect(body.match(/<!-- verdictqa:status-end -->/g)).toHaveLength(1);
   });
 });
