@@ -286,6 +286,22 @@ describe('parseReviewAnswer and placeFindings', () => {
     expect(prompt).toMatch(/below 5.*no findings.*concrete risk/s);
   });
 
+  it('asks for a concrete problem as a finding, not only in the summary or confidence reason', () => {
+    const at = (strictness: 'low' | 'medium' | 'high') =>
+      reviewPrompt({
+        title: 'T',
+        files: gateFiles(parseDiff(DIFF)).files,
+        part: 1,
+        parts: 1,
+        strictness,
+      });
+    const rule =
+      'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".';
+    expect(at('medium')).toContain(rule);
+    expect(at('high')).toContain(rule);
+    expect(at('low')).not.toContain(rule);
+  });
+
   it('posts only P0 and P1 on diff lines inline, most severe first; the rest go in the summary', () => {
     const files = gateFiles(parseDiff(DIFF)).files;
     const placed = placeFindings(
