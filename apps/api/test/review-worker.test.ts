@@ -312,9 +312,8 @@ describe('reviewOnce', () => {
     it('picks the level from the diff when nothing asks for one', async () => {
       await reviewOnce(store, deps);
       expect(claude.mock.calls[0]![0].model).toBe(testConfig.models.repair);
-      expect(github.createReview.mock.calls[0]![1].body).toContain(
-        'Level **Medium** · auto, score 2',
-      );
+      expect(github.createReview.mock.calls[0]![1].body).toContain('Level **Medium** · auto');
+      expect(github.createReview.mock.calls[0]![1].body).not.toContain('score 2');
       expect(savedLevel(1)).toEqual({ level: 'medium', levelSource: 'auto' });
     });
 

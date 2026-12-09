@@ -51,12 +51,13 @@ export interface LevelInfo {
 const capitalise = (level: Level) => level[0]!.toUpperCase() + level.slice(1);
 
 /** One line saying the level and why, so a reader knows how hard the PR was looked at. */
-export function levelLine({ level, source, requested, score, reasons, notes }: LevelInfo): string {
+export function levelLine({ level, source, requested, reasons, notes }: LevelInfo): string {
   const base = source.split('+')[0];
   const why = reasons.join('; ');
   let how: string;
   if (base === 'auto') {
-    how = (score === undefined ? 'auto' : `auto, score ${score}`) + (why ? `: ${why}` : '');
+    // The risk score only picks the level; shown, it reads like a grade.
+    how = 'auto' + (why ? `: ${why}` : '');
   } else if (base === 'repo') {
     how = 'the repo maximum (auto level is off)';
   } else if (requested !== undefined && requested !== level) {
