@@ -59,12 +59,22 @@ const ACTION_LEVELS: (Level | undefined)[] = [undefined, 'low', 'medium', 'high'
 
 const ACTIONS_TITLE = '**Actions**';
 
+/** Small hints after the level boxes; the plain re-run is bold as the main action. */
+const ACTION_HINTS = ['', 'lightest', 'balanced', 'most thorough'];
+
 /** The Actions heading and the four unticked boxes. */
 export function actionsBlock(): string {
-  return [ACTIONS_TITLE, ...ACTION_LABELS.map((label) => `- [ ] ${label}`)].join('\n');
+  return [
+    `${ACTIONS_TITLE} <sub>· tick a box to run it</sub>`,
+    ...ACTION_LABELS.map((label, i) =>
+      i === 0 ? `- [ ] **${label}**` : `- [ ] ${label} <sub>· ${ACTION_HINTS[i]}</sub>`,
+    ),
+  ].join('\n');
 }
 
-const tickedBox = (label: string) => new RegExp(`^(\\s*[-*] )\\[[xX]\\]( ${label}\\b)`, 'm');
+/** A ticked box, bold or plain (comments posted before the restyle are plain). */
+const tickedBox = (label: string) =>
+  new RegExp(`^(\\s*[-*] )\\[[xX]\\]( (?:\\*\\*)?${label}\\b)`, 'm');
 
 /**
  * The first action box that was unticked in `before` and is ticked in `after`:

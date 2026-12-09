@@ -192,7 +192,7 @@ describe('re-run box', () => {
   const RERUN_LABEL = 'Re-run the review';
   const ours = (ticked?: string) => {
     let actions = actionsBlock();
-    if (ticked) actions = actions.replace(`[ ] ${ticked}`, `[x] ${ticked}`);
+    if (ticked) actions = actions.replace(new RegExp(`\\[ \\]( (\\*\\*)?${ticked})`), '[x]$1');
     return `${COMMENT_MARKER}\n### Code review\n\nNo problems found.\n\n${actions}`;
   };
   const edited = ({

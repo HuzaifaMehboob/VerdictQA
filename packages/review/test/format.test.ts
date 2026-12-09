@@ -12,9 +12,12 @@ import type { LevelInfo, OpenFinding, StoredOverview } from '../src';
 const base: LevelInfo = { level: 'medium', source: 'auto', reasons: [], notes: [] };
 
 describe('levelLine', () => {
-  it('shows the auto score and reasons', () => {
+  it('shows the auto reasons but not the risk score', () => {
     expect(levelLine({ ...base, score: 2, reasons: ['changes code in 1 file'] })).toBe(
-      'Level **Medium** · auto, score 2: changes code in 1 file',
+      'Level **Medium** · auto: changes code in 1 file',
+    );
+    expect(levelLine({ ...base, level: 'low', score: -3, reasons: ['only docs'] })).toBe(
+      'Level **Low** · auto: only docs',
     );
   });
 

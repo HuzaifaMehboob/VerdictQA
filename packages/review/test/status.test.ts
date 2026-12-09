@@ -76,17 +76,17 @@ describe('actions', () => {
   it('lists the four unticked boxes', () => {
     expect(actionsBlock()).toBe(
       [
-        '**Actions**',
-        '- [ ] Re-run the review',
-        '- [ ] Re-run at Low level',
-        '- [ ] Re-run at Medium level',
-        '- [ ] Re-run at High level',
+        '**Actions** <sub>· tick a box to run it</sub>',
+        '- [ ] **Re-run the review**',
+        '- [ ] Re-run at Low level <sub>· lightest</sub>',
+        '- [ ] Re-run at Medium level <sub>· balanced</sub>',
+        '- [ ] Re-run at High level <sub>· most thorough</sub>',
       ].join('\n'),
     );
   });
 
   const tick = (label: string, mark = 'x') =>
-    actionsBlock().replace(`[ ] ${label}`, `[${mark}] ${label}`);
+    actionsBlock().replace(new RegExp(`\\[ \\]( (\\*\\*)?${label})`), `[${mark}]$1`);
 
   it('finds the box that was ticked', () => {
     expect(tickedAction(actionsBlock(), tick(ACTION_LABELS[0]))).toEqual({});
@@ -105,6 +105,17 @@ describe('actions', () => {
     expect(tickedAction('', 'I typed [x] Re-run the review in prose')).toBeUndefined();
   });
 
+  it('still reads and unticks the plain boxes of comments posted before the restyle', () => {
+    const old = ['**Actions**', '- [ ] Re-run the review', '- [ ] Re-run at High level'].join('\n');
+    expect(
+      tickedAction(old, old.replace('[ ] Re-run the review', '[x] Re-run the review')),
+    ).toEqual({});
+    expect(tickedAction(old, old.replace('[ ] Re-run at High', '[x] Re-run at High'))).toEqual({
+      level: 'high',
+    });
+    expect(untickActions(old.replaceAll('[ ]', '[x]'))).toBe(old);
+  });
+
   it('unticks every box', () => {
     const all = actionsBlock().replaceAll('[ ]', '[x]');
     expect(untickActions(all)).toBe(actionsBlock());
@@ -118,7 +129,7 @@ describe('replaceStatus', () => {
     `${statusRegion(status)}\n\n${results}\n\n${actions}`;
   const queued: ReviewStatus = { state: 'queued', sha };
   const reviewed: ReviewStatus = { state: 'reviewed', sha };
-  const ticked = actionsBlock().replace('[ ] Re-run the review', '[x] Re-run the review');
+  const ticked = actionsBlock().replace('[ ] **Re-run the review**', '[x] **Re-run the review**');
 
   it('keeps the results between the status and the Actions', () => {
     expect(replaceStatus(section(queued), reviewed)).toBe(section(reviewed));
