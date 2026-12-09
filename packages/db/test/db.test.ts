@@ -44,6 +44,7 @@ describe('openDb', () => {
     expect(tables).toEqual([
       'artifacts',
       'credentials',
+      'finding_reactions',
       'findings',
       'jobs',
       'repo_settings',

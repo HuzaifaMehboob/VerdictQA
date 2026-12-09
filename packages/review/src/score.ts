@@ -1,4 +1,4 @@
-import { SEVERITIES } from './findings';
+import { SEVERITIES, turnedOff } from './findings';
 import type { Finding, PostedFinding, Severity } from './findings';
 
 /** A finding that still counts against the PR: new, repeated or carried over from an earlier review. */
@@ -60,7 +60,7 @@ export function openFindings(input: {
   for (const old of carried) {
     if (!old.severity || !input.carryPaths.has(old.path)) continue;
     const kind = (old.kind ?? 'other') as Finding['kind'];
-    if (input.suppressedKinds?.includes(kind)) continue;
+    if (turnedOff({ severity: old.severity, kind }, input.suppressedKinds ?? [])) continue;
     add({
       path: old.path,
       line: old.line,

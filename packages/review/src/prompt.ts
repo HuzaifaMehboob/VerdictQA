@@ -87,7 +87,7 @@ export function reviewPrompt({
       'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".',
     STRICTNESS_NOTE[strictness],
     suppressedKinds.length > 0 &&
-      `The team turned these kinds off for this repository; never report them, and do not report the same problem under another kind: ${suppressedKinds.join(', ')}.`,
+      `The team turned these kinds off for this repository; report them only as P0, and do not report a smaller problem of these kinds under another kind: ${suppressedKinds.join(', ')}.`,
   ].filter(Boolean);
 
   return `Pull request: ${title}

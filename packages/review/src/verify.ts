@@ -60,7 +60,7 @@ ${diff || '(the findings point outside the diff)'}
 
 ${rulesSection(rules)}${
     suppressedKinds.length > 0
-      ? `The team turned these kinds of finding off: ${suppressedKinds.join(', ')}. Reject any finding that is really about one of them, whatever kind it is labelled.
+      ? `The team turned these kinds of finding off: ${suppressedKinds.join(', ')}. Reject any finding below P0 that is really about one of them, whatever kind it is labelled.
 
 `
       : ''
