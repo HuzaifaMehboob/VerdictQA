@@ -139,14 +139,18 @@ describe('openFindings', () => {
     expect(result.map((f) => f.path)).toEqual(['old.ts']);
   });
 
-  it('leaves out carried findings of a kind the team turned off', () => {
+  it('leaves out carried findings of a kind the team turned off, except P0', () => {
     const result = openFindings({
       ...none,
-      stored: [stored({ kind: 'convention' }), stored({ line: 2, title: 'Other' })],
+      stored: [
+        stored({ kind: 'convention', severity: 'P1', title: 'Off' }),
+        stored({ kind: 'convention', line: 3, title: 'Still P0' }),
+        stored({ line: 2, title: 'Other' }),
+      ],
       carryPaths: new Set(['old.ts']),
       suppressedKinds: ['convention'],
     });
-    expect(result.map((f) => f.title)).toEqual(['Other']);
+    expect(result.map((f) => f.title).sort()).toEqual(['Other', 'Still P0']);
   });
 });
 
