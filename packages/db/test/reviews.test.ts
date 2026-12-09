@@ -320,10 +320,20 @@ describe('ReviewStore', () => {
       return id;
     };
 
-    it('links comments, reads reactions and turns off kinds with more 👎 than 👍', () => {
+    const NOW = new Date('2026-12-10T12:00:00Z');
+    const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+    const down = (user: string, at = daysAgo(1)) => ({ user, content: '-1' as const, at });
+    const up = (user: string, at = daysAgo(1)) => ({ user, content: '+1' as const, at });
+    /** A finished review with one commented finding; returns the finding's id. */
+    const commented = (pr: number, kind: string) => {
+      const id = finished(pr, kind, 3);
+      store.setCommentIds(id, [{ path: 'a.js', line: 3, commentId: 1000 + pr }]);
+      return store.feedbackTargets(REPO, { pr })[0]!.id;
+    };
+
+    it('links comments and stores who reacted, keeping the counts', () => {
       const first = finished(8, 'missing-await', 3);
       const second = finished(9, 'off-by-one', 4);
-      finished(10, 'other', 5);
       store.setCommentIds(first, [{ path: 'a.js', line: 3, commentId: 111 }]);
       store.setCommentIds(second, [{ path: 'a.js', line: 4, commentId: 222 }]);
 
@@ -331,18 +341,55 @@ describe('ReviewStore', () => {
       expect(targets.map((t) => t.commentId)).toEqual([222, 111]);
       expect(store.feedbackTargets(REPO, { pr: 8 }).map((t) => t.commentId)).toEqual([111]);
 
-      const [offByOne, missingAwait] = targets;
-      store.setReactions(missingAwait!.id, 0, 1);
-      store.setReactions(offByOne!.id, 2, 1);
-      expect(store.suppressedKinds(REPO)).toEqual(['missing-await']);
-      expect(store.suppressedKinds('someone/else')).toEqual([]);
+      store.setReactions(targets[1]!.id, [down('ann'), up('bob'), down('cy')]);
+      const pr8 = store.list({ repos: [REPO] }).reviews.find((r) => r.pr === 8)!;
+      const [row] = pr8.findings;
+      expect([row!.thumbsUp, row!.thumbsDown]).toEqual([1, 2]);
+    });
+
+    it('turns a kind off with 3 👎 from 2 people, more 👎 than 👍, in the last 90 days', () => {
+      const a = commented(8, 'missing-await');
+      const b = commented(9, 'missing-await');
+      store.setReactions(a, [down('ann'), down('bob')]);
+      store.setReactions(b, [down('ann')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual(['missing-await']);
+      expect(store.suppressedKinds('someone/else', NOW)).toEqual([]);
+    });
+
+    it('keeps a kind on after one stray 👎', () => {
+      store.setReactions(commented(8, 'missing-await'), [down('ann')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual([]);
+    });
+
+    it('keeps a kind on when all the 👎 come from one person', () => {
+      for (const pr of [8, 9, 10]) store.setReactions(commented(pr, 'off-by-one'), [down('ann')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual([]);
+    });
+
+    it('keeps a kind on when 👍 match the 👎', () => {
+      store.setReactions(commented(8, 'off-by-one'), [down('ann'), down('bob'), up('cy')]);
+      store.setReactions(commented(9, 'off-by-one'), [down('dee'), up('eve'), up('fay')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual([]);
+    });
+
+    it('forgets 👎 older than 90 days', () => {
+      const old = daysAgo(91);
+      store.setReactions(commented(8, 'missing-await'), [down('ann', old), down('bob', old)]);
+      store.setReactions(commented(9, 'missing-await'), [down('cy', old)]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual([]);
+    });
+
+    it('replaces the stored reactions on each read, so a removed 👎 stops counting', () => {
+      const id = commented(8, 'missing-await');
+      store.setReactions(id, [down('ann'), down('bob'), down('cy')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual(['missing-await']);
+      store.setReactions(id, [down('ann')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual([]);
     });
 
     it('never turns off "other"', () => {
-      const id = finished(8, 'other', 3);
-      store.setCommentIds(id, [{ path: 'a.js', line: 3, commentId: 1 }]);
-      store.setReactions(store.feedbackTargets(REPO)[0]!.id, 0, 5);
-      expect(store.suppressedKinds(REPO)).toEqual([]);
+      store.setReactions(commented(8, 'other'), [down('ann'), down('bob'), down('cy')]);
+      expect(store.suppressedKinds(REPO, NOW)).toEqual([]);
     });
 
     it('records which findings were addressed, and hides closed rows from the list', () => {

@@ -7,6 +7,7 @@ import {
   parseReviewAnswer,
   placeFindings,
   ReviewAnswerError,
+  turnedOff,
   type Finding,
   type PostedFinding,
   type CriterionCoverage,
@@ -90,8 +91,9 @@ export interface ReviewResult {
   /** How many findings the verifier rejected, and how many were already posted. */
   rejected: number;
   repeated: number;
-  /** Findings dropped because the team turned their kind off. */
+  /** Findings dropped because the team turned their kind off, and the kinds that are off. */
   suppressed: number;
+  suppressedKinds: string[];
   /** Per criterion: touched by any part of the diff; missing when no ticket was given. */
   criteria?: CriterionCoverage[];
   /** Hashes of the files reviewed now or unchanged, for the next review to compare. */
@@ -218,7 +220,7 @@ export async function reviewDiff({
           suppressedKinds,
         })
       : { confirmed: found, rejected: [] };
-  const allowed = verified.confirmed.filter((finding) => !suppressedKinds.includes(finding.kind));
+  const allowed = verified.confirmed.filter((finding) => !turnedOff(finding, suppressedKinds));
   const { fresh, repeated } = dropPosted(allowed, previous.findings ?? []);
   const placed = placeFindings(fresh, reviewed, maxInline, strictness);
   // Earlier findings stay open on every file still in the PR that this run did
@@ -275,6 +277,7 @@ export async function reviewDiff({
     rejected: verified.rejected.length,
     repeated: repeated.length,
     suppressed: verified.confirmed.length - allowed.length,
+    suppressedKinds,
     // Only when this review read the diff: with nothing new reviewed, there is nothing to say.
     ...(criteria?.items.length &&
       chunks.length > 0 && {

@@ -94,6 +94,12 @@ export const reviewAnswerSchema = z.object({
 });
 
 export type Finding = z.infer<typeof findingSchema>;
+
+/** Whether team feedback hides this finding: its kind is turned off and it is not a P0. */
+export const turnedOff = (
+  finding: { severity?: string; kind?: string },
+  kinds: readonly string[],
+) => finding.severity !== 'P0' && kinds.includes(finding.kind ?? 'other');
 export type CriterionCoverage = z.infer<typeof criterionCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 

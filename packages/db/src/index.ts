@@ -7,13 +7,14 @@ export { findRepo, findRepos, setRepoEnabled, upsertRepo } from './repos';
 export { overview } from './overview';
 export type { Overview, OverviewActivity, OverviewDay, OverviewTotals } from './overview';
 export { RepoSettingsStore } from './repo-settings';
-export { ReviewStore } from './reviews';
+export { FEEDBACK_RULE, ReviewStore } from './reviews';
 export type {
   FeedbackTarget,
   FindingInput,
   FinishReviewInput,
   NewReview,
   PostedFinding,
+  Reaction,
   Review,
   ReviewListItem,
   ReviewStatus,
