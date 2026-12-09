@@ -84,7 +84,8 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
 - [ ] **3.3 CI for outside contributors:** all tests pass on forks with no secrets; model calls mocked in unit tests; live tests behind a separate, maintainer-only workflow.
 - [ ] **3.4 Reference docs:**
   - every environment variable (name, default, required or optional)
-  - `qa.config.yaml` options (template: `qa.config.example.yaml`)
+  - `.verdictqa/config.yml` options (per repo, kept in the reviewed repo, such as `review.paths`) and `.verdictqa/rules.md` team rules
+  - `qa.config.yaml` options (the VerdictQA server config; template: `qa.config.example.yaml`)
   - review levels, labels (`verdictqa:low|medium|high`) and comment commands
   - troubleshooting for the most likely setup failures (webhook not received, App permissions, preview not found, model auth, Docker memory)
 - [ ] **3.5 Timed fresh install.** Someone other than the maintainer (or a clean machine) follows only the README; record time taken and every point they get stuck; fix each one. Target: first review in under 30 minutes.
