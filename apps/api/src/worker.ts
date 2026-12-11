@@ -39,6 +39,13 @@ try {
   const settingsStore = new RepoSettingsStore(db);
   const credentials = env.encryptionKey ? new CredentialStore(db, env.encryptionKey) : undefined;
   reviewStore = new ReviewStore(db);
+  // Work left running when the last worker stopped counts as a crash: retried or failed.
+  const leftRunning =
+    store.requeueRunning('the worker stopped mid-run') +
+    reviewStore.requeueRunning('the worker stopped mid-run');
+  if (leftRunning > 0) {
+    log(`${leftRunning} left running by a stopped worker: requeued, or failed on the last try`);
+  }
   const github = createGitHub(env.github);
   const repoSettings = (repo: string) => {
     const saved = settingsStore.get(repo);

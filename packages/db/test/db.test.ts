@@ -113,6 +113,34 @@ describe('JobStore', () => {
     expect(store.get(1)).toMatchObject({ status: 'failed', error: 'boom again' });
   });
 
+  it('puts jobs left running by a stopped worker back in the queue, as a crash', () => {
+    const store = new JobStore(db);
+    store.add(job(1, 'PD-1'));
+    store.add(job(2, 'PD-2'));
+    store.add(job(3, 'PD-3'));
+    store.takeNext();
+    store.takeNext();
+    store.finish(2);
+
+    expect(store.requeueRunning('worker restarted')).toBe(1);
+    expect(store.get(1)).toMatchObject({ status: 'queued', error: 'worker restarted' });
+    expect(store.get(2)?.status).toBe('done');
+    expect(store.get(3)?.status).toBe('queued');
+    expect(store.requeueRunning('worker restarted')).toBe(0);
+  });
+
+  it(`marks a job left running on its last try failed`, () => {
+    const store = new JobStore(db);
+    store.add(job(1, 'PD-1'));
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      store.takeNext();
+      store.requeueRunning('worker restarted');
+    }
+    store.takeNext();
+    store.requeueRunning('worker restarted');
+    expect(store.get(1)).toMatchObject({ status: 'failed', error: 'worker restarted' });
+  });
+
   it('records the tested URL when a job finishes', () => {
     const store = new JobStore(db);
     store.add(job(1, 'PD-1'));
