@@ -305,6 +305,24 @@ export class ReviewStore {
     return status;
   }
 
+  /**
+   * Treats every running review as crashed, as {@link fail} does. Called when
+   * the worker starts: there is one worker, so a review still running was left
+   * by a worker that stopped mid-run. Returns each changed review and its new status.
+   */
+  requeueRunning(error: string): { id: number; status: ReviewStatus }[] {
+    return this.db
+      .update(reviews)
+      .set({
+        status: sql`CASE WHEN ${reviews.attempts} >= ${MAX_ATTEMPTS} THEN 'failed' ELSE 'queued' END`,
+        error,
+        updatedAt: now(),
+      })
+      .where(eq(reviews.status, 'running'))
+      .returning({ id: reviews.id, status: reviews.status })
+      .all();
+  }
+
   /** The file hashes of the PR's latest finished review, if any recorded them. */
   lastFileHashes(repo: string, pr: number): Record<string, string> | undefined {
     const row = this.db

@@ -32,7 +32,9 @@ export default defineConfig({
   use: {
     baseURL,
     screenshot: 'on',
-    trace: 'retain-on-failure',
+    // A trace records every request header, the bypass secret included, so
+    // none is kept when the secret is sent.
+    trace: bypassSecret ? 'off' : 'retain-on-failure',
     extraHTTPHeaders: bypassSecret
       ? { 'x-vercel-protection-bypass': bypassSecret, 'x-vercel-set-bypass-cookie': 'true' }
       : undefined,

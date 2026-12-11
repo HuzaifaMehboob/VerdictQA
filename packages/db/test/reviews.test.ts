@@ -419,4 +419,24 @@ describe('ReviewStore', () => {
     expect(store.fail(id, 'boom')).toBe('failed');
     expect(store.get(id)).toMatchObject({ status: 'failed', error: 'boom' });
   });
+
+  it('puts reviews left running by a stopped worker back in the queue, as a crash', () => {
+    const { id } = store.add(review);
+    const waiting = store.add({ ...review, pr: 9 });
+    store.takeNext();
+    expect(store.requeueRunning('worker restarted')).toEqual([{ id, status: 'queued' }]);
+    expect(store.get(id)).toMatchObject({ status: 'queued', error: 'worker restarted' });
+    expect(store.get(waiting.id)?.status).toBe('queued');
+
+    expect(store.requeueRunning('worker restarted')).toEqual([]);
+  });
+
+  it('marks a review left running on its last try failed', () => {
+    const { id } = store.add(review);
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      store.takeNext();
+      store.requeueRunning('worker restarted');
+    }
+    expect(store.get(id)).toMatchObject({ status: 'failed', error: 'worker restarted' });
+  });
 });
