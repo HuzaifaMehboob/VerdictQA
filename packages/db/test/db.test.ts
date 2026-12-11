@@ -122,14 +122,14 @@ describe('JobStore', () => {
     store.takeNext();
     store.finish(2);
 
-    expect(store.requeueRunning('worker restarted')).toBe(1);
+    expect(store.requeueRunning('worker restarted')).toEqual([{ id: 1, status: 'queued' }]);
     expect(store.get(1)).toMatchObject({ status: 'queued', error: 'worker restarted' });
     expect(store.get(2)?.status).toBe('done');
     expect(store.get(3)?.status).toBe('queued');
-    expect(store.requeueRunning('worker restarted')).toBe(0);
+    expect(store.requeueRunning('worker restarted')).toEqual([]);
   });
 
-  it(`marks a job left running on its last try failed`, () => {
+  it('marks a job left running on its last try failed', () => {
     const store = new JobStore(db);
     store.add(job(1, 'PD-1'));
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
@@ -137,7 +137,7 @@ describe('JobStore', () => {
       store.requeueRunning('worker restarted');
     }
     store.takeNext();
-    store.requeueRunning('worker restarted');
+    expect(store.requeueRunning('worker restarted')).toEqual([{ id: 1, status: 'failed' }]);
     expect(store.get(1)).toMatchObject({ status: 'failed', error: 'worker restarted' });
   });
 
@@ -151,6 +151,27 @@ describe('JobStore', () => {
 });
 
 describe('RunStore', () => {
+  it('marks runs left running by a stopped worker crashed', () => {
+    const runs = new RunStore(db);
+    const start = (pr: number) =>
+      runs.start({
+        repo,
+        installationId: 4242,
+        pr,
+        ticket: 'PD-2',
+        sha: 'abc',
+        url: 'https://x.vercel.app',
+      });
+    const left = start(8);
+    const crashed = start(9);
+    runs.crash(crashed, 'boom');
+
+    expect(runs.crashRunning('worker restarted')).toBe(1);
+    expect(runs.get(left)).toMatchObject({ status: 'crashed', error: 'worker restarted' });
+    expect(runs.get(crashed)).toMatchObject({ status: 'crashed', error: 'boom' });
+    expect(runs.crashRunning('worker restarted')).toBe(0);
+  });
+
   it('reads a finished run back with its results and artifacts', () => {
     const jobs = new JobStore(db);
     const runs = new RunStore(db);

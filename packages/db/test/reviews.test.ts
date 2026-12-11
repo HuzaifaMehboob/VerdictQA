@@ -424,11 +424,11 @@ describe('ReviewStore', () => {
     const { id } = store.add(review);
     const waiting = store.add({ ...review, pr: 9 });
     store.takeNext();
-    expect(store.requeueRunning('worker restarted')).toBe(1);
+    expect(store.requeueRunning('worker restarted')).toEqual([{ id, status: 'queued' }]);
     expect(store.get(id)).toMatchObject({ status: 'queued', error: 'worker restarted' });
     expect(store.get(waiting.id)?.status).toBe('queued');
 
-    expect(store.requeueRunning('worker restarted')).toBe(0);
+    expect(store.requeueRunning('worker restarted')).toEqual([]);
   });
 
   it('marks a review left running on its last try failed', () => {

@@ -308,9 +308,9 @@ export class ReviewStore {
   /**
    * Treats every running review as crashed, as {@link fail} does. Called when
    * the worker starts: there is one worker, so a review still running was left
-   * by a worker that stopped mid-run. Returns how many reviews it changed.
+   * by a worker that stopped mid-run. Returns each changed review and its new status.
    */
-  requeueRunning(error: string): number {
+  requeueRunning(error: string): { id: number; status: ReviewStatus }[] {
     return this.db
       .update(reviews)
       .set({
@@ -319,7 +319,8 @@ export class ReviewStore {
         updatedAt: now(),
       })
       .where(eq(reviews.status, 'running'))
-      .run().changes;
+      .returning({ id: reviews.id, status: reviews.status })
+      .all();
   }
 
   /** The file hashes of the PR's latest finished review, if any recorded them. */

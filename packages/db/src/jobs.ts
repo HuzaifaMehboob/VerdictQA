@@ -135,9 +135,9 @@ export class JobStore {
   /**
    * Treats every running job as crashed, as {@link fail} does. Called when the
    * worker starts: there is one worker, so a job still running was left by a
-   * worker that stopped mid-run. Returns how many jobs it changed.
+   * worker that stopped mid-run. Returns each changed job and its new status.
    */
-  requeueRunning(error: string): number {
+  requeueRunning(error: string): { id: number; status: JobStatus }[] {
     return this.db
       .update(jobs)
       .set({
@@ -146,6 +146,7 @@ export class JobStore {
         updatedAt: now(),
       })
       .where(eq(jobs.status, 'running'))
-      .run().changes;
+      .returning({ id: jobs.id, status: jobs.status })
+      .all();
   }
 }
