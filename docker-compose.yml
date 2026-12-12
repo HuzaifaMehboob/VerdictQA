@@ -18,8 +18,9 @@ services:
     command: api
     environment:
       HOST: 0.0.0.0
+    # Only this machine can reach it; put a reverse proxy in front for a public URL.
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     healthcheck:
       test:
         [
@@ -52,7 +53,7 @@ services:
     <<: *app
     command: web
     ports:
-      - '3001:3001'
+      - '127.0.0.1:3001:3001'
     depends_on:
       - api
 

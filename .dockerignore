@@ -20,3 +20,6 @@ playwright-report/
 claude.md
 project-plan-files/
 apps/web/AGENTS.md
+.superpowers/
+docs/superpowers/
+VerdictQA Code Graph Architecture.md
