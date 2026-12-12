@@ -7,7 +7,7 @@ import type { LoadedConfig } from '@qa/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubPort } from '../src/github/github-app';
 import { checkoutCommit } from '../src/worker/checkout';
-import { reviewOnce, type ReviewDeps } from '../src/worker/process-review';
+import { announceQueued, reviewOnce, type ReviewDeps } from '../src/worker/process-review';
 import { testConfig } from './test-config';
 
 const REPO = 'acme/shop';
@@ -53,7 +53,7 @@ describe('reviewOnce', () => {
     root = mkdtempSync(path.join(tmpdir(), 'qa-review-'));
     github = {
       upsertComment: vi.fn(async () => 'https://github.com/acme/shop/pull/8#issuecomment-1'),
-      resetRerunBox: vi.fn(async () => {}),
+      setReviewStatus: vi.fn(async () => {}),
       downloadDir: vi.fn(),
       getPullRequest: vi.fn(async () => ({
         title: 'Add tax',
@@ -312,9 +312,8 @@ describe('reviewOnce', () => {
     it('picks the level from the diff when nothing asks for one', async () => {
       await reviewOnce(store, deps);
       expect(claude.mock.calls[0]![0].model).toBe(testConfig.models.repair);
-      expect(github.createReview.mock.calls[0]![1].body).toContain(
-        'Level **Medium** · auto, score 2',
-      );
+      expect(github.createReview.mock.calls[0]![1].body).toContain('Level **Medium** · auto');
+      expect(github.createReview.mock.calls[0]![1].body).not.toContain('score 2');
       expect(savedLevel(1)).toEqual({ level: 'medium', levelSource: 'auto' });
     });
 
@@ -499,8 +498,6 @@ describe('reviewOnce', () => {
       await reviewOnce(store, deps);
       expect(github.createReview).toHaveBeenCalledTimes(2);
       expect(github.upsertComment).toHaveBeenCalledOnce();
-      // A ticked re-run box is unticked so it can be used again.
-      expect(github.resetRerunBox).toHaveBeenCalledOnce();
     });
 
     it('never brings back a resolved finding, and counts the whole PR', async () => {
@@ -685,6 +682,173 @@ describe('reviewOnce', () => {
     });
   });
 
+  describe('status block', () => {
+    const statuses = () => github.setReviewStatus.mock.calls.map(([, status]) => status);
+    const running = (step: string) => ({ state: 'running', sha: SHA, step });
+    const target = expect.objectContaining({ repo: REPO, pr: 8, installationId: 7 });
+
+    it('shows each step of a label review, then the reviewed results', async () => {
+      await reviewOnce(store, deps);
+      expect(github.setReviewStatus).toHaveBeenCalledWith(target, expect.anything());
+      expect(statuses()).toEqual([
+        running('Reading the diff'),
+        running('Reviewing part 1 of 1'),
+        running('Verifying findings'),
+        running('Writing the summary'),
+        running('Posting the review'),
+      ]);
+      // "Posting the review" comes before the review is created.
+      expect(github.setReviewStatus.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        github.createReview.mock.invocationCallOrder[0]!,
+      );
+      const body = github.upsertComment.mock.calls[0]![1] as string;
+      expect(body).toContain('✅ **Reviewed** commit `abcdef1`');
+    });
+
+    it('says "no new changes" on a re-request with nothing new, keeping the results', async () => {
+      await reviewOnce(store, deps);
+      github.setReviewStatus.mockClear();
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(statuses()).toEqual([
+        running('Reading the diff'),
+        running('Posting the review'),
+        { state: 'unchanged', sha: SHA },
+      ]);
+      expect(github.upsertComment).toHaveBeenCalledOnce();
+    });
+
+    it('says "no new changes" for a push with nothing new', async () => {
+      await reviewOnce(store, deps);
+      github.setReviewStatus.mockClear();
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      expect(statuses()).toEqual([running('Reading the diff'), { state: 'unchanged', sha: SHA }]);
+    });
+
+    it('says why a request was skipped: budget used up, repo off, code review off', async () => {
+      deps.config = { ...deps.config, review: { ...deps.config.review, monthlyCalls: 2 } };
+      await reviewOnce(store, deps);
+      github.setReviewStatus.mockClear();
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(statuses()).toEqual([
+        {
+          state: 'skipped',
+          reason: 'the monthly review budget (2 model calls) is used up',
+        },
+      ]);
+
+      github.setReviewStatus.mockClear();
+      setRepoEnabled(db, REPO, 7, false);
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'label' });
+      await reviewOnce(store, deps);
+      expect(statuses()).toEqual([
+        { state: 'skipped', reason: 'the agent is switched off for this repo' },
+      ]);
+
+      github.setReviewStatus.mockClear();
+      setRepoEnabled(db, REPO, 7, true);
+      deps.config = { ...deps.config, review: { ...deps.config.review, enabled: false } };
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
+      await reviewOnce(store, deps);
+      expect(statuses()).toEqual([
+        { state: 'skipped', reason: 'code review is off in the repo settings' },
+      ]);
+    });
+
+    it('writes nothing for a push the settings turn off, or a closed PR', async () => {
+      deps.config = { ...deps.config, review: { ...deps.config.review, onPush: false } };
+      store.skip(1, 'test');
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await reviewOnce(store, deps);
+      store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'closed' });
+      await reviewOnce(store, deps);
+      expect(github.setReviewStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows a crash being retried, then the failure after the last attempt', async () => {
+      claude.mockRejectedValue(new Error('Claude is down'));
+      await reviewOnce(store, deps);
+      expect(statuses().at(-1)).toEqual({
+        state: 'retrying',
+        attempt: 2,
+        of: 3,
+        error: 'Claude is down',
+      });
+      await reviewOnce(store, deps);
+      expect(statuses().at(-1)).toMatchObject({ state: 'retrying', attempt: 3 });
+      await reviewOnce(store, deps);
+      expect(statuses().at(-1)).toEqual({ state: 'failed', attempts: 3, error: 'Claude is down' });
+      // The failure review is posted first, then the status.
+      expect(github.createReview.mock.invocationCallOrder[0]!).toBeLessThan(
+        github.setReviewStatus.mock.invocationCallOrder.at(-1)!,
+      );
+    });
+
+    it('still shows "Reviewed" when a step after the posted review breaks', async () => {
+      github.listReviewComments.mockRejectedValue(new Error('GitHub is down'));
+      await reviewOnce(store, deps);
+      expect(github.upsertComment).not.toHaveBeenCalled();
+      expect(statuses().at(-1)).toEqual({ state: 'reviewed', sha: SHA });
+    });
+
+    it('a failing status write never fails the review', async () => {
+      github.setReviewStatus.mockRejectedValue(new Error('GitHub is down'));
+      const log = vi.fn();
+      deps.log = log;
+      await reviewOnce(store, deps);
+      expect(store.get(1)).toMatchObject({ status: 'done', headSha: SHA });
+      expect(github.createReview).toHaveBeenCalledOnce();
+      expect(github.upsertComment).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('could not update the status'));
+    });
+  });
+
+  describe('announceQueued', () => {
+    const queued = { state: 'queued', sha: SHA };
+
+    it('announces each queued review once', async () => {
+      const announced = new Set<number>();
+      store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'comment' });
+      await announceQueued(store, deps, announced);
+      await announceQueued(store, deps, announced);
+      expect(github.setReviewStatus.mock.calls).toEqual([
+        [expect.objectContaining({ repo: REPO, pr: 8 }), queued],
+        [expect.objectContaining({ repo: REPO, pr: 9 }), queued],
+      ]);
+      expect([...announced]).toEqual([1, 2]);
+    });
+
+    it('skips closed PRs and pushes the settings turn off', async () => {
+      const announced = new Set<number>();
+      store.skip(1, 'test');
+      deps.config = { ...deps.config, review: { ...deps.config.review, onPush: false } };
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'closed' });
+      store.add({ repo: REPO, pr: 10, installationId: 7, trigger: 'label' });
+      await announceQueued(store, deps, announced);
+      expect(github.setReviewStatus.mock.calls).toEqual([
+        [expect.objectContaining({ pr: 10 }), queued],
+      ]);
+    });
+
+    it('announces a push when reviews on push are on', async () => {
+      store.skip(1, 'test');
+      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'push' });
+      await announceQueued(store, deps, new Set());
+      expect(github.setReviewStatus).toHaveBeenCalledOnce();
+    });
+
+    it('a failing status write is only logged', async () => {
+      github.getPullRequest.mockRejectedValue(new Error('GitHub is down'));
+      const log = vi.fn();
+      deps.log = log;
+      await expect(announceQueued(store, deps, new Set())).resolves.toBeUndefined();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('GitHub is down'));
+    });
+  });
+
   it('retries a crash, then says on the PR that it could not review', async () => {
     claude.mockRejectedValue(new Error('Claude is down'));
     for (let attempt = 1; attempt <= 3; attempt++) await reviewOnce(store, deps);
@@ -693,47 +857,6 @@ describe('reviewOnce', () => {
     expect(github.createReview.mock.calls[0]![1]).toMatchObject({
       comments: [],
       body: expect.stringContaining('Could not review this PR after 3 attempts: Claude is down'),
-    });
-  });
-
-  describe('re-run box after a requested review', () => {
-    const requested = expect.objectContaining({ repo: REPO, pr: 8, installationId: 7 });
-
-    it('unticks the box when the review stops at the monthly budget', async () => {
-      deps.config = { ...deps.config, review: { ...deps.config.review, monthlyCalls: 2 } };
-      await reviewOnce(store, deps); // label: uses the budget, no box to untick
-      expect(github.resetRerunBox).not.toHaveBeenCalled();
-      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
-      await reviewOnce(store, deps);
-      expect(github.resetRerunBox).toHaveBeenCalledExactlyOnceWith(requested);
-    });
-
-    it('unticks the box when the repo is switched off', async () => {
-      setRepoEnabled(db, REPO, 7, false);
-      await reviewOnce(store, deps);
-      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
-      await reviewOnce(store, deps);
-      expect(github.resetRerunBox).toHaveBeenCalledExactlyOnceWith(requested);
-    });
-
-    it('keeps the box ticked while a crash is retried, unticks it when giving up', async () => {
-      claude.mockRejectedValue(new Error('Claude is down'));
-      for (let attempt = 1; attempt <= 3; attempt++) await reviewOnce(store, deps);
-      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
-      await reviewOnce(store, deps);
-      await reviewOnce(store, deps);
-      expect(github.resetRerunBox).not.toHaveBeenCalled();
-      await reviewOnce(store, deps);
-      expect(github.resetRerunBox).toHaveBeenCalledExactlyOnceWith(requested);
-    });
-
-    it('a failing untick never fails the review', async () => {
-      github.resetRerunBox.mockRejectedValue(new Error('GitHub is down'));
-      await reviewOnce(store, deps);
-      store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'comment' });
-      await reviewOnce(store, deps);
-      expect(github.resetRerunBox).toHaveBeenCalledOnce();
-      expect(store.get(2)).toMatchObject({ status: 'done' });
     });
   });
 

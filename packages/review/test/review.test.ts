@@ -613,6 +613,58 @@ describe('reviewDiff', () => {
     expect(result.inline).toEqual([]);
   });
 
+  it('reports each step: reading, every part, verifying, then the summary', async () => {
+    const ask = vi.fn(async (request: AskClaudeRequest) =>
+      request.label === 'verify'
+        ? verdicts(true, true, true)
+        : request.step === 'overview'
+          ? 'not json'
+          : answer([finding()]),
+    );
+    const files = gateFiles(parseDiff(DIFF)).files;
+    const steps: string[] = [];
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      maxChunkChars: Math.max(...files.map((f) => f.numbered.length)),
+      onStep: (step) => {
+        steps.push(step);
+      },
+    });
+    expect(steps).toEqual([
+      'Reading the diff',
+      'Reviewing part 1 of 2',
+      'Reviewing part 2 of 2',
+      'Verifying findings',
+      'Writing the summary',
+    ]);
+  });
+
+  it('skips the steps that do not run, and ignores a failing onStep', async () => {
+    const ask = vi.fn(async () => answer([]));
+    const steps: string[] = [];
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      maxCalls: 1,
+      onStep: async (step) => {
+        steps.push(step);
+        throw new Error('GitHub is down');
+      },
+    });
+    // No finding: no verifier. One call allowed: no overview call.
+    expect(steps).toEqual(['Reading the diff', 'Reviewing part 1 of 1']);
+    expect(result.files).toHaveLength(3);
+  });
+
   it('makes no model call when only lockfiles changed', async () => {
     const ask = vi.fn(async () => answer([]));
     const lockOnly = DIFF.slice(
