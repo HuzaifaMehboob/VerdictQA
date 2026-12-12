@@ -171,7 +171,7 @@ describe('prioritizeFiles', () => {
       'components/admin/coaching/coach-editor.tsx',
       'e2e/forms.spec.ts',
       'components/admin/settings/ai-assistants-section.tsx',
-      'public/brand/playdezk-mark.svg',
+      'public/brand/logo-mark.svg',
       'lib/api/client.ts',
       'messages/en.json',
       'lib/api/ai-assistants.ts',
@@ -186,7 +186,7 @@ describe('prioritizeFiles', () => {
       'components/admin/coaching/coach-editor.tsx',
       'lib/api/client.ts',
       'e2e/forms.spec.ts',
-      'public/brand/playdezk-mark.svg',
+      'public/brand/logo-mark.svg',
       'messages/en.json',
       'tests/service-worker.test.mjs',
     ]);

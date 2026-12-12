@@ -94,7 +94,7 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
 
 ## 4. Proof it works (launch)
 
-- [ ] **4.1 Dogfood on 20–30 real PRs** (Playdezk and other projects), including playdezk-admin #2 (5 known real bugs).
+- [ ] **4.1 Dogfood on 20–30 real PRs** (the maintainer's own projects), including a private benchmark PR with 5 known real bugs.
 - [ ] **4.2 Publish honest numbers:** bugs caught, false comments, cost per review, average review time. Put them in the README.
 - [ ] **4.3 Demo GIF:** label a PR → live status → review comment + criteria results.
 - [ ] **4.4 Rebuild and verify the Docker stack** so #28–#30 (and everything above) are live; confirm with test PRs #5, #8, #16, #18, #21.
@@ -103,7 +103,7 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
 ## 5. After v1.0.0 (do not block the launch)
 
 - Code graph, next plan: `./indexing` subpath export, re-resolve import edges on incremental updates and removals, indexer-scoped deletes for composite indexes; then wire the graph into the review agent.
-- Cost plan item 6: try `--effort` low/medium on the reviewer (keep only if all 5 real bugs on playdezk-admin #2 are still found).
+- Cost plan item 6: try `--effort` low/medium on the reviewer (keep only if all 5 real bugs on the benchmark PR are still found).
 - Cost plan item 7: Sonnet to write tests, Opus as fallback.
 - Quality: shorter comments; recall check of a confirmed finding's pattern across the rest of the diff.
 - Linear / GitHub Issues as ticket sources.
