@@ -45,4 +45,30 @@ describe('runPlaywright', () => {
     expect(args).toContain(String.raw`PD-1\.spec\.ts`);
     expect(options.env?.QA_TESTS_DIR).toBe(path.join(root, 'tests'));
   });
+
+  it("gives the generated tests the preview and its bypass secret, not the app's other secrets", async () => {
+    vi.stubEnv('GITHUB_WEBHOOK_SECRET', 'webhook-secret');
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'claude-login');
+    vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', '/ms-playwright');
+    const runDir = runPaths(path.join(root, 'runs'), 'r2');
+    const run = vi.fn<ProcessRunner>(async () => {
+      writeFileSync(runDir.report, '{}');
+      return { code: 0, stdout: '', stderr: '' };
+    });
+    await runPlaywright({
+      files: [path.join(root, 'tests', 'PD-1.spec.ts')],
+      baseUrl: 'https://preview.vercel.app',
+      root,
+      runDir,
+      run,
+    });
+    const [, , options] = run.mock.calls[0]!;
+    expect(options.env).toMatchObject({
+      BASE_URL: 'https://preview.vercel.app',
+      VERCEL_AUTOMATION_BYPASS_SECRET: secret,
+      PLAYWRIGHT_BROWSERS_PATH: '/ms-playwright',
+    });
+    expect(options.env).not.toHaveProperty('GITHUB_WEBHOOK_SECRET');
+    expect(options.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+  });
 });

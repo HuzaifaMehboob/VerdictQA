@@ -90,6 +90,29 @@ export interface PrTarget {
 /** Marks the agent's own comment, so a new run updates it instead of adding another. */
 export { COMMENT_MARKER, REVIEW_SECTION_MARKER } from './comment-sections';
 
+/**
+ * Masks secrets in everything VerdictQA posts on a PR, so a review or
+ * comment that quotes one (by mistake or because a PR asked it to) never
+ * makes it public.
+ */
+export function withMasking(github: GitHubPort, mask: (text: string) => string): GitHubPort {
+  return {
+    ...github,
+    upsertComment: (target, body) => github.upsertComment(target, mask(body)),
+    createReview: (target, { body, comments }) =>
+      github.createReview(target, {
+        body: mask(body),
+        comments: comments.map((comment) => ({ ...comment, body: mask(comment.body) })),
+      }),
+    createCheckRun: (target, check) =>
+      github.createCheckRun(target, {
+        ...check,
+        title: mask(check.title),
+        summary: mask(check.summary),
+      }),
+  };
+}
+
 export function createGitHub({
   appId,
   privateKey,

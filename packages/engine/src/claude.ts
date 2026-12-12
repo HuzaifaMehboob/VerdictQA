@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { ProcessTimeoutError, runProcess, type ProcessResult, type ProcessRunner } from './process';
+import {
+  childEnv,
+  ProcessTimeoutError,
+  runProcess,
+  type ProcessResult,
+  type ProcessRunner,
+} from './process';
 
 /**
  * Calls Claude through Claude Code in headless mode, using the subscription
@@ -104,7 +110,9 @@ const IMAGE_TYPES: Record<string, string> = {
 };
 
 export function claudeArgs(model: string, system: string, tools: string[] = []): string[] {
-  const allowed = tools.length > 0 ? ['--allowedTools', tools.join(',')] : [];
+  // Each tool only inside the working folder (the PR's checkout): outside it, reads are refused.
+  const allowed =
+    tools.length > 0 ? ['--allowedTools', tools.map((tool) => `${tool}(./**)`).join(',')] : [];
   return [
     '-p',
     '--model',
@@ -154,6 +162,8 @@ export async function askClaude(
   const output = await run(command, args, {
     cwd: request.cwd ?? tmpdir(),
     input,
+    // Its login and the system variables only; the app's secrets stay out of reach.
+    env: childEnv((name) => /^(CLAUDE|ANTHROPIC)_/.test(name)),
     // A call with tools reads the repo over several turns, so it gets longer.
     timeoutMs: options.timeoutMs ?? (request.tools?.length ? 10 : 5) * 60_000,
   }).catch((error: NodeJS.ErrnoException) => {
