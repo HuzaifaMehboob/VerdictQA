@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { openDb, ReviewStore, setRepoEnabled, type Db } from '@qa/db';
+import { openDb, ReviewStore, setRepoEnabled, type Db, type Reaction } from '@qa/db';
 import type { AskClaudeRequest, ClaudeAnswer, ProcessRunner } from '@qa/engine';
 import type { LoadedConfig } from '@qa/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,7 +68,7 @@ describe('reviewOnce', () => {
       installationToken: vi.fn(async () => 'ghs_token'),
       createReview: vi.fn(async () => 'https://github.com/acme/shop/pull/8#pullrequestreview-1'),
       listReviewComments: vi.fn(async () => [{ id: 555, path: 'src/cart.js', line: 12 }]),
-      getReactions: vi.fn(async () => ({ up: 0, down: 0 })),
+      getReactions: vi.fn(async (): Promise<Reaction[]> => []),
       changedFiles: vi.fn(async () => []),
       createCheckRun: vi.fn(async () => {}),
     };
@@ -583,17 +583,30 @@ describe('reviewOnce', () => {
       expect(store.get(1)?.status).toBe('done');
     });
 
-    it("stops reporting a kind the team 👎'd, in the repo's next reviews", async () => {
+    it("turns off a kind the team 👎'd in the repo's next reviews, but still posts its P0s", async () => {
       await reviewOnce(store, deps);
-      github.getReactions.mockResolvedValue({ up: 0, down: 1 });
+      const at = new Date().toISOString();
+      github.getReactions.mockResolvedValue(
+        ['ann', 'bob', 'cy'].map((user) => ({ user, content: '-1' as const, at })),
+      );
       store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'label' });
       claude.mockClear();
       await reviewOnce(store, deps);
       expect(github.getReactions).toHaveBeenCalledWith(expect.anything(), 555);
       expect(claude.mock.calls[0]![0].prompt).toContain('another kind: logic-error');
       const review = github.createReview.mock.calls[1]![1];
-      expect(review.comments).toEqual([]);
-      expect(review.body).toContain('1 turned off by team feedback');
+      expect(review.comments.map((c: { line: number }) => c.line)).toEqual([12]);
+      expect(review.body).toContain('turned off by team feedback: `logic-error`');
+    });
+
+    it('keeps a kind on after a single 👎', async () => {
+      await reviewOnce(store, deps);
+      const at = new Date().toISOString();
+      github.getReactions.mockResolvedValue([{ user: 'ann', content: '-1' as const, at }]);
+      store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'label' });
+      claude.mockClear();
+      await reviewOnce(store, deps);
+      expect(claude.mock.calls[0]![0].prompt).not.toContain('turned these kinds off');
     });
 
     it("says which of the ticket's criteria the diff touches", async () => {
@@ -644,7 +657,13 @@ describe('reviewOnce', () => {
         branch: 'feature/add-tax',
       });
       github.changedFiles.mockResolvedValue(['src/cart.js']);
-      github.getReactions.mockResolvedValue({ up: 2, down: 0 });
+      github.getReactions.mockResolvedValue(
+        ['ann', 'bob'].map((user) => ({
+          user,
+          content: '+1' as const,
+          at: new Date().toISOString(),
+        })),
+      );
       store.add({ repo: REPO, pr: 8, installationId: 7, trigger: 'closed' });
       claude.mockClear();
       await reviewOnce(store, deps);

@@ -286,6 +286,22 @@ describe('parseReviewAnswer and placeFindings', () => {
     expect(prompt).toMatch(/below 5.*no findings.*concrete risk/s);
   });
 
+  it('asks for a concrete problem as a finding, not only in the summary or confidence reason', () => {
+    const at = (strictness: 'low' | 'medium' | 'high') =>
+      reviewPrompt({
+        title: 'T',
+        files: gateFiles(parseDiff(DIFF)).files,
+        part: 1,
+        parts: 1,
+        strictness,
+      });
+    const rule =
+      'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".';
+    expect(at('medium')).toContain(rule);
+    expect(at('high')).toContain(rule);
+    expect(at('low')).not.toContain(rule);
+  });
+
   it('posts only P0 and P1 on diff lines inline, most severe first; the rest go in the summary', () => {
     const files = gateFiles(parseDiff(DIFF)).files;
     const placed = placeFindings(
@@ -362,6 +378,24 @@ describe('formatting', () => {
       '**P1 · Tax added twice**\n\ncheckout.js adds tax again.\n\n```suggestion\n  return sum;\n```',
     );
     expect(inlineCommentBody(finding({ suggestion: '```\nevil' }))).not.toContain('suggestion');
+  });
+
+  it('names the kinds the team turned off, even when none were left out', () => {
+    const base = {
+      summary: '',
+      inline: [],
+      general: [],
+      skipped: [],
+      reviewedFiles: 1,
+      sha: 'abc',
+    };
+    expect(
+      reviewBody({ ...base, suppressed: 1, suppressedKinds: ['missing-await', 'off-by-one'] }),
+    ).toContain('turned off by team feedback: `missing-await`, `off-by-one` (1 left out)');
+    expect(reviewBody({ ...base, suppressedKinds: ['missing-await'] })).toContain(
+      'turned off by team feedback: `missing-await`</sub>',
+    );
+    expect(reviewBody(base)).not.toContain('team feedback');
   });
 
   it('writes the review body with counts, confidence, notes and skipped files', () => {
@@ -794,11 +828,12 @@ describe('team feedback and criteria (week 16)', () => {
     expect(KINDS).toContain('security-injection');
   });
 
-  it('drops kinds the team turned off and tells the model about them', async () => {
+  it('drops kinds the team turned off, except P0, and tells the model about them', async () => {
     const ask = vi.fn(async (_request: AskClaudeRequest) =>
       reply([
         finding({ kind: 'missing-await', line: 12 }),
         finding({ kind: 'off-by-one', line: 13 }),
+        finding({ kind: 'missing-await', line: 14, severity: 'P0', title: 'Charge never awaited' }),
       ]),
     );
     const result = await reviewDiff({
@@ -810,9 +845,12 @@ describe('team feedback and criteria (week 16)', () => {
       suppressedKinds: ['missing-await'],
     });
     expect(ask.mock.calls[0]![0].prompt).toContain(
-      'never report them, and do not report the same problem under another kind: missing-await.',
+      'report them only as P0, and do not report a smaller problem of these kinds under another kind: missing-await.',
     );
-    expect(result.inline.map((f) => f.kind)).toEqual(['off-by-one']);
+    expect(result.inline.map((f) => [f.severity, f.kind])).toEqual([
+      ['P0', 'missing-await'],
+      ['P1', 'off-by-one'],
+    ]);
     expect(result.suppressed).toBe(1);
   });
 
@@ -833,7 +871,7 @@ describe('team feedback and criteria (week 16)', () => {
       suppressedKinds: ['missing-await'],
     });
     expect(ask.mock.calls[1]![0].prompt).toContain(
-      'Reject any finding that is really about one of them, whatever kind it is labelled.',
+      'Reject any finding below P0 that is really about one of them, whatever kind it is labelled.',
     );
     expect(result.inline).toEqual([]);
     expect(result.rejected).toBe(1);

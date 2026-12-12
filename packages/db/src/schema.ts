@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
  * The QA agent's database (QA-17). One row per repo the GitHub App is
@@ -272,3 +272,24 @@ export const findings = sqliteTable('findings', {
   inline: integer('inline', { mode: 'boolean' }).notNull(),
   ...timestamps,
 });
+
+/**
+ * Who reacted 👍/👎 to a finding's comment, and when: turning a kind off needs
+ * several people and recent reactions, not just the counts on `findings`.
+ * Replaced as a whole each time the reactions are read from GitHub.
+ */
+export const findingReactions = sqliteTable(
+  'finding_reactions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    findingId: integer('finding_id')
+      .notNull()
+      .references(() => findings.id, { onDelete: 'cascade' }),
+    /** GitHub login of the person who reacted. */
+    user: text('user').notNull(),
+    content: text('content', { enum: ['+1', '-1'] }).notNull(),
+    /** When the reaction was made on GitHub (ISO time). */
+    at: text('at').notNull(),
+  },
+  (table) => [index('finding_reactions_finding_idx').on(table.findingId)],
+);

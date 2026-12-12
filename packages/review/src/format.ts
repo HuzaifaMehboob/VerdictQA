@@ -87,6 +87,8 @@ export interface ReviewBodyInput {
   repeated?: number;
   /** Findings dropped because the team turned their kind off. */
   suppressed?: number;
+  /** Kinds the team turned off for the repo, named so it is never a silent filter. */
+  suppressedKinds?: string[];
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -105,6 +107,7 @@ export function reviewBody({
   rejected = 0,
   repeated = 0,
   suppressed = 0,
+  suppressedKinds = [],
 }: ReviewBodyInput): string {
   const all = [...inline, ...general];
   const counts = (['P0', 'P1', 'P2'] as const)
@@ -129,7 +132,10 @@ export function reviewBody({
   const notes = [
     rejected > 0 && `${plural(rejected, 'finding')} dropped by the verifier`,
     repeated > 0 && `${repeated} already reported`,
-    suppressed > 0 && `${suppressed} turned off by team feedback`,
+    suppressedKinds.length > 0
+      ? `turned off by team feedback: ${suppressedKinds.map((kind) => `\`${kind}\``).join(', ')}` +
+        (suppressed > 0 ? ` (${suppressed} left out)` : '')
+      : suppressed > 0 && `${suppressed} turned off by team feedback`,
     unchangedFiles > 0 && `${plural(unchangedFiles, 'file')} unchanged since the last review`,
   ].filter(Boolean);
   if (notes.length > 0) lines.push('', `<sub>${notes.join(' · ')}</sub>`);

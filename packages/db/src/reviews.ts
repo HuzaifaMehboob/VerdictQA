@@ -3,7 +3,14 @@ import type { Level } from '@qa/shared/settings';
 import type { Db } from './client';
 import { MAX_ATTEMPTS } from './jobs';
 import { upsertRepo } from './repos';
-import { findings, repos, reviews, type ReviewCallUsage, type StoredOverviewRow } from './schema';
+import {
+  findingReactions,
+  findings,
+  repos,
+  reviews,
+  type ReviewCallUsage,
+  type StoredOverviewRow,
+} from './schema';
 
 /**
  * The code review queue (week 13): the webhook server adds a review when a PR
@@ -119,6 +126,17 @@ export interface ReviewListItem {
     thumbsDown: number;
     addressed: boolean | null;
   })[];
+}
+
+/** When team 👎 turn a finding kind off for a repo (see suppressedKinds). */
+export const FEEDBACK_RULE = { minDown: 3, minPeople: 2, days: 90 } as const;
+
+/** A 👍 or 👎 on a finding's comment, as read from GitHub. */
+export interface Reaction {
+  user: string;
+  content: '+1' | '-1';
+  /** ISO time the reaction was made. */
+  at: string;
 }
 
 const now = () => new Date().toISOString();
@@ -296,6 +314,24 @@ export class ReviewStore {
       .returning({ status: reviews.status })
       .get()!;
     return status;
+  }
+
+  /**
+   * Treats every running review as crashed, as {@link fail} does. Called when
+   * the worker starts: there is one worker, so a review still running was left
+   * by a worker that stopped mid-run. Returns each changed review and its new status.
+   */
+  requeueRunning(error: string): { id: number; status: ReviewStatus }[] {
+    return this.db
+      .update(reviews)
+      .set({
+        status: sql`CASE WHEN ${reviews.attempts} >= ${MAX_ATTEMPTS} THEN 'failed' ELSE 'queued' END`,
+        error,
+        updatedAt: now(),
+      })
+      .where(eq(reviews.status, 'running'))
+      .returning({ id: reviews.id, status: reviews.status })
+      .all();
   }
 
   /** The file hashes of the PR's latest finished review, if any recorded them. */
@@ -490,23 +526,53 @@ export class ReviewStore {
       .all() as FeedbackTarget[];
   }
 
-  setReactions(findingId: number, thumbsUp: number, thumbsDown: number): void {
-    this.db.update(findings).set({ thumbsUp, thumbsDown }).where(eq(findings.id, findingId)).run();
+  /** Stores who reacted to a finding's comment, replacing what was read before, and the counts. */
+  setReactions(findingId: number, reactions: Reaction[]): void {
+    const thumbsUp = reactions.filter((r) => r.content === '+1').length;
+    const thumbsDown = reactions.filter((r) => r.content === '-1').length;
+    this.db.transaction((tx) => {
+      tx.delete(findingReactions).where(eq(findingReactions.findingId, findingId)).run();
+      if (reactions.length > 0) {
+        tx.insert(findingReactions)
+          .values(reactions.map((r) => ({ findingId, user: r.user, content: r.content, at: r.at })))
+          .run();
+      }
+      tx.update(findings).set({ thumbsUp, thumbsDown }).where(eq(findings.id, findingId)).run();
+    });
   }
 
   /**
-   * Finding kinds the team turned off for the repo: more 👎 than 👍 across all
-   * findings of that kind. "other" is never turned off: it is too broad.
+   * Finding kinds the team turned off for the repo. Counting only reactions of
+   * the last {@link FEEDBACK_RULE}.days, a kind is off when it has at least
+   * `minDown` 👎 from at least `minPeople` people, and more 👎 than 👍. One
+   * stray 👎 can't hide a bug class, and a kind comes back on its own.
+   * "other" is never turned off: it is too broad. P0s are reported anyway.
    */
-  suppressedKinds(repo: string): string[] {
+  suppressedKinds(repo: string, now = new Date()): string[] {
+    const since = new Date(now.getTime() - FEEDBACK_RULE.days * 86_400_000).toISOString();
+    const isDown = sql`${findingReactions.content} = '-1'`;
     return this.db
       .select({ kind: findings.kind })
-      .from(findings)
+      .from(findingReactions)
+      .innerJoin(findings, eq(findingReactions.findingId, findings.id))
       .innerJoin(reviews, eq(findings.reviewId, reviews.id))
       .innerJoin(repos, eq(reviews.repoId, repos.id))
-      .where(and(eq(repos.name, repo), isNotNull(findings.kind), ne(findings.kind, 'other')))
+      .where(
+        and(
+          eq(repos.name, repo),
+          isNotNull(findings.kind),
+          ne(findings.kind, 'other'),
+          gte(findingReactions.at, since),
+        ),
+      )
       .groupBy(findings.kind)
-      .having(sql`sum(${findings.thumbsDown}) > sum(${findings.thumbsUp})`)
+      .having(
+        and(
+          sql`sum(${isDown}) >= ${FEEDBACK_RULE.minDown}`,
+          sql`count(distinct case when ${isDown} then ${findingReactions.user} end) >= ${FEEDBACK_RULE.minPeople}`,
+          sql`sum(${isDown}) > sum(not ${isDown})`,
+        ),
+      )
       .all()
       .map((row) => row.kind!);
   }

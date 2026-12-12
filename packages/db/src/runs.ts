@@ -178,6 +178,19 @@ export class RunStore {
       .run();
   }
 
+  /**
+   * Marks every running run crashed. Called when the worker starts: there is
+   * one worker, so a run still running was left by a worker that stopped
+   * mid-run. Returns how many runs it changed.
+   */
+  crashRunning(error: string): number {
+    return this.db
+      .update(runs)
+      .set({ status: 'crashed', error, finishedAt: now() })
+      .where(eq(runs.status, 'running'))
+      .run().changes;
+  }
+
   /** A run with its repo name, results (in order) and each result's artifacts. */
   get(id: number): RunRecord | undefined {
     const row = this.db

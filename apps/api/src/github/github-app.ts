@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { App } from '@octokit/app';
+import type { Reaction } from '@qa/db';
 import type { ReviewStatus } from '@qa/review';
 import { COMMENT_MARKER, mergeComment, withReviewStatus } from './comment-sections';
 import { diffFromFiles, type PullFile } from './diff-from-files';
@@ -36,7 +37,8 @@ export interface GitHubPort {
     reviewId: number,
   ): Promise<{ id: number; path: string; line: number | null }[]>;
   /** 👍 and 👎 on an inline review comment. */
-  getReactions(target: PullTarget, commentId: number): Promise<{ up: number; down: number }>;
+  /** 👍/👎 on a review comment, with who made each and when; bots' reactions are left out. */
+  getReactions(target: PullTarget, commentId: number): Promise<Reaction[]>;
   /** Files changed between two commits. */
   changedFiles(target: PullTarget, base: string, head: string): Promise<string[]>;
   /** An advisory check on the commit; needs the App's Checks permission. */
@@ -236,10 +238,13 @@ export function createGitHub({
         'GET /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions',
         { owner, repo: name, comment_id: commentId, per_page: 100 },
       );
-      return {
-        up: data.filter((reaction) => reaction.content === '+1').length,
-        down: data.filter((reaction) => reaction.content === '-1').length,
-      };
+      return data.flatMap((reaction) =>
+        (reaction.content === '+1' || reaction.content === '-1') &&
+        reaction.user &&
+        reaction.user.type !== 'Bot'
+          ? [{ user: reaction.user.login, content: reaction.content, at: reaction.created_at }]
+          : [],
+      );
     },
 
     async changedFiles({ repo, installationId }, base, head) {

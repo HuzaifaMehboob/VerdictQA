@@ -24,8 +24,10 @@ export async function syncReactions(
   });
   for (const target of targets) {
     try {
-      const { up, down } = await deps.github.getReactions(review, target.commentId);
-      deps.reviews.setReactions(target.id, up, down);
+      deps.reviews.setReactions(
+        target.id,
+        await deps.github.getReactions(review, target.commentId),
+      );
     } catch (error) {
       // A deleted comment (404) just keeps its last counts.
       if ((error as { status?: number }).status !== 404) throw error;

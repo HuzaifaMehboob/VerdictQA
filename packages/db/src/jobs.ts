@@ -131,4 +131,22 @@ export class JobStore {
       .get()!;
     return status;
   }
+
+  /**
+   * Treats every running job as crashed, as {@link fail} does. Called when the
+   * worker starts: there is one worker, so a job still running was left by a
+   * worker that stopped mid-run. Returns each changed job and its new status.
+   */
+  requeueRunning(error: string): { id: number; status: JobStatus }[] {
+    return this.db
+      .update(jobs)
+      .set({
+        status: sql`CASE WHEN ${jobs.attempts} >= ${MAX_ATTEMPTS} THEN 'failed' ELSE 'queued' END`,
+        error,
+        updatedAt: now(),
+      })
+      .where(eq(jobs.status, 'running'))
+      .returning({ id: jobs.id, status: jobs.status })
+      .all();
+  }
 }
