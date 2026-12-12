@@ -70,6 +70,12 @@ export interface ReviewDiffOptions {
   suppressedKinds?: string[];
   maxChunkChars?: number;
   log?: (line: string) => void;
+  /**
+   * Told each step as it starts: `Reading the diff`, `Reviewing part i of n`,
+   * `Verifying findings` and `Writing the summary` (only when they run).
+   * Its errors are ignored.
+   */
+  onStep?: (step: string) => void | Promise<void>;
 }
 
 export interface ReviewResult {
@@ -127,7 +133,16 @@ export async function reviewDiff({
   suppressedKinds = [],
   maxChunkChars = DEFAULT_CHUNK_CHARS,
   log = () => {},
+  onStep = () => {},
 }: ReviewDiffOptions): Promise<ReviewResult> {
+  const step = async (name: string) => {
+    try {
+      await onStep(name);
+    } catch {
+      // Progress is best effort: it never fails the review.
+    }
+  };
+  await step('Reading the diff');
   const gated = gateFiles(parseDiff(diff), ignorePaths);
   const salt = reviewSalt(rules, strictness);
   const hashes = new Map(gated.files.map((file) => [file.path, diffHash(file, salt)]));
@@ -167,6 +182,7 @@ export async function reviewDiff({
   const coverage = new Map<string, CriterionCoverage>();
   for (const [index, files] of chunks.entries()) {
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
+    await step(`Reviewing part ${index + 1} of ${chunks.length}`);
     const answer = await askValidated({
       ask,
       request: {
@@ -208,6 +224,7 @@ export async function reviewDiff({
   }
 
   const verifierRan = Boolean(verifyModel) && chunks.length < maxCalls && found.length > 0;
+  if (verifierRan) await step('Verifying findings');
   const verified =
     verifyModel && chunks.length < maxCalls
       ? await verifyFindings({
@@ -262,6 +279,7 @@ export async function reviewDiff({
           open,
           allowDiagram: !isTrivial(gated.files),
           log,
+          step,
         });
   return {
     files: reviewed,
@@ -308,6 +326,7 @@ async function overviewOf(input: {
   open: OpenFinding[];
   allowDiagram: boolean;
   log: (line: string) => void;
+  step: (name: string) => Promise<void>;
 }): Promise<StoredOverview> {
   const { files, partSummaries, fileNotes } = input;
   // Stored for the next review, which carries the ones on files unchanged by then.
@@ -323,6 +342,7 @@ async function overviewOf(input: {
   const rowNotes = { ...fileNotes };
   for (const path of input.unchanged) rowNotes[path] ??= 'unchanged since the last review';
   if (input.run) {
+    await input.step('Writing the summary');
     try {
       const answer = await askValidated({
         ask: input.ask,

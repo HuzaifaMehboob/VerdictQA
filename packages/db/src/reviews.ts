@@ -219,6 +219,17 @@ export class ReviewStore {
     };
   }
 
+  /** The reviews waiting in the queue, oldest first (read only). */
+  queued(): Review[] {
+    return this.db
+      .select({ id: reviews.id })
+      .from(reviews)
+      .where(eq(reviews.status, 'queued'))
+      .orderBy(asc(reviews.id))
+      .all()
+      .map(({ id }) => this.get(id)!);
+  }
+
   /** Marks the oldest queued review as running and returns it. */
   takeNext(): Review | undefined {
     const id = this.db.transaction((tx) => {
