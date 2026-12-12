@@ -19,7 +19,7 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
 
 ## 1. Must fix before the repo goes public
 
-- [ ] **1.1 Playwright `trace.zip` leaks the Vercel bypass header.**
+- [x] **1.1 Playwright `trace.zip` leaks the Vercel bypass header.** (#36: no traces while the bypass secret is set; the old traces were deleted 2026-12-12)
   - Disable traces for protected previews, or strip the `x-vercel-protection-bypass` header from traces and delete traces after triage.
   - Done when: no stored trace, screenshot, log or report contains the bypass secret (add a test that asserts this).
 - [ ] **1.2 Secret scan of the full git history.**
@@ -30,11 +30,12 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
   - If secrets exist in history: publish from a clean history (squash into a fresh repo) or rewrite history before going public.
   - Add `gitleaks` to CI so it can't happen again.
   - Done when: scan of full history is clean, CI runs the scan on every PR.
+  - Status 2026-12-12: the full-history gitleaks run is clean and CI scans every push and PR (#36). Left: move `JIRA_API_TOKEN` to encrypted storage (the worker reads tickets with it from the fix that follows #37), then rotate the Jira token and the Vercel bypass secret.
 - [ ] **1.3 Land open PRs.**
   - Merge #30 (`review-status`).
-  - Regenerate #27's migration (`code-graph` and `review-overview` both added `0009`), then merge #27.
+  - #27 (`code-graph`) stays a draft until after v1.0.0 (section 5): nothing uses the graph yet. It regenerates its migration when it lands.
   - Done when: `main` has a single, linear migration sequence and CI is green.
-- [ ] **1.4 Re-queue jobs stuck in `running` after a worker restart.**
+- [x] **1.4 Re-queue jobs stuck in `running` after a worker restart.** (#36)
   - On worker start, find jobs in `running` whose lease/heartbeat expired and move them back to `queued` (with an attempt counter and a max-attempts limit).
   - Done when: killing the worker mid-run and restarting it finishes the job automatically (covered by a test).
 
