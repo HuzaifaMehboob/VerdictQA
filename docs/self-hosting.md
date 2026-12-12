@@ -18,6 +18,7 @@ docker compose up -d --build               # dashboard on http://localhost:3001
 - **Services:** `api` (webhooks and the dashboard API on :3000), `worker` (runs reviews and tests in Chromium) and `web` (dashboard on :3001). They share one volume, `data`, which holds the SQLite database, screenshots and the Claude Code login. The API applies database migrations when it starts, and the worker waits for it.
 - **Disk:** the image is about 5 GB and builds add cache. On Windows, keep Docker's disk off a small system drive (Docker Desktop → Settings → Resources → Advanced → Disk image location), and clear old build cache now and then with `docker builder prune`.
 - **`.env`:** `GITHUB_PRIVATE_KEY_PATH` is the `.pem` file on your machine; compose mounts it into the worker. `qa.config.yaml` is mounted read-only.
+- **Ports:** the API and dashboard listen on `127.0.0.1` only, so other machines on your network can't reach them. For a public URL, put a reverse proxy (Caddy, nginx) in front of `localhost:3000` and `localhost:3001`.
 - **Webhooks without a public URL:** `docker compose --profile smee up -d` also starts the smee.io forwarder (`SMEE_URL` in `.env`).
 - **Logs:** `docker compose logs -f worker`.
 - **Restarts:** work the worker was doing when it stopped is retried when it starts again (up to 3 tries in total).
