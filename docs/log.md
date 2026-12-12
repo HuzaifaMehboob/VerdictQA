@@ -7,11 +7,11 @@ What changed each week, and what was verified.
 **Done when:** large real PRs can be reviewed within a short call budget,
 and the free cost wins from the cost plan are in. Both met, live.
 
-- **PRs too large for GitHub's diff:** past 20,000 lines GitHub answers 406 for the `.diff` format. The diff is now rebuilt from the PR files list (found on playdezk-backend #2).
+- **PRs too large for GitHub's diff:** past 20,000 lines GitHub answers 406 for the `.diff` format. The diff is now rebuilt from the PR files list (found on a private project's PR).
 - **File priority:** when the call budget runs short, files named after words in the PR title go first, and tests, assets and data go last. A multi-part review gives one sentence per part instead of repeating a full summary each time.
 - **Usage per call:** every model call saves its step, model, duration, input / output / cache read / cache write tokens, turns and cost. QA runs keep it in `usage.json`; reviews in the new `reviews.usage_detail` column.
 - **Compact diff prefix:** `+    12 | code` is now `+12|code`, 11.9% smaller on a 101-file diff. File hashes include this text, so each open labelled PR gets one full re-review on its next push (posted findings are still not repeated).
-- **className-only hunks** are left out of the prompt; a file with nothing else is skipped. 2.9% smaller on playdezk-admin #2 (190 files), and 2 files need no call. The cost plan's "11%" counted every line touching a className, which overstated it.
+- **className-only hunks** are left out of the prompt; a file with nothing else is skipped. 2.9% smaller on a 190-file private PR, and 2 files need no call. The cost plan's "11%" counted every line touching a className, which overstated it.
 - **Triage cache:** a QA failure seen before (same test, criterion and error, digits blanked) reuses its verdict with no model call, and a failed repair is not tried again. The worker keeps it in `data/triage/<owner>/<repo>/`; the CLI next to the spec (git ignored).
 
 ### Verified
