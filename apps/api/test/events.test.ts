@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { actionsBlock, replaceStatus } from '@qa/review';
 import { COMMENT_MARKER } from '../src/github/comment-sections';
 import { decideEvent, decideReview, READY_LABEL, REVIEW_LABEL } from '../src/github/events';
-import { RERUN_LABEL } from '@qa/review';
 
 /** A pull_request payload with only the fields the decision reads. */
 const pullRequest = ({
@@ -189,11 +189,15 @@ describe('decideEvent', () => {
 });
 
 describe('re-run box', () => {
-  const ours = (box: ' ' | 'x') =>
-    `${COMMENT_MARKER}\n### Code review\n\nNo problems found.\n\n- [${box}] ${RERUN_LABEL}`;
+  const RERUN_LABEL = 'Re-run the review';
+  const ours = (ticked?: string) => {
+    let actions = actionsBlock();
+    if (ticked) actions = actions.replace(new RegExp(`\\[ \\]( (\\*\\*)?${ticked})`), '[x]$1');
+    return `${COMMENT_MARKER}\n### Code review\n\nNo problems found.\n\n${actions}`;
+  };
   const edited = ({
-    body = ours('x'),
-    from = ours(' ') as string | null,
+    body = ours(RERUN_LABEL),
+    from = ours() as string | null,
     sender = 'User',
     pullRequest = true,
   } = {}) => ({
@@ -213,13 +217,40 @@ describe('re-run box', () => {
     });
   });
 
+  it('queues the level when a level box is ticked', () => {
+    expect(decideReview('issue_comment', edited({ body: ours('Re-run at High level') }))).toEqual({
+      kind: 'review',
+      review: {
+        repo: 'HuzaifaMehboob/VerdictQA',
+        pr: 7,
+        installationId: 4242,
+        trigger: 'comment',
+        level: 'high',
+      },
+    });
+  });
+
+  it('ignores a status rewrite that leaves every box unticked', () => {
+    const before = ours(RERUN_LABEL);
+    const after = replaceStatus(ours(), { state: 'reviewed', sha: 'abcdef1234' });
+    expect(
+      decideReview(
+        'issue_comment',
+        edited({
+          body: after,
+          from: before,
+        }),
+      ).kind,
+    ).toBe('ignore');
+  });
+
   it('ignores edits that do not tick the box', () => {
     // Already ticked before the edit.
-    expect(decideReview('issue_comment', edited({ from: ours('x') })).kind).toBe('ignore');
+    expect(decideReview('issue_comment', edited({ from: ours(RERUN_LABEL) })).kind).toBe('ignore');
     // Unticked.
-    expect(decideReview('issue_comment', edited({ body: ours(' '), from: ours('x') })).kind).toBe(
-      'ignore',
-    );
+    expect(
+      decideReview('issue_comment', edited({ body: ours(), from: ours(RERUN_LABEL) })).kind,
+    ).toBe('ignore');
     // No previous body to compare with.
     expect(decideReview('issue_comment', edited({ from: null })).kind).toBe('ignore');
   });

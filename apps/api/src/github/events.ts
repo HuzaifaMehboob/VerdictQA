@@ -1,5 +1,5 @@
 import { findIssueKey } from '@qa/engine';
-import { isRerunTicked, LEVEL_LABEL } from '@qa/review';
+import { LEVEL_LABEL, tickedAction } from '@qa/review';
 import { COMMENT_MARKER } from './comment-sections';
 import type { Level } from '@qa/shared/settings';
 import { z } from 'zod';
@@ -77,20 +77,18 @@ const issueCommentEvent = z.object({
 });
 
 /**
- * Someone ticked the "Re-run the review" box on VerdictQA's own PR comment:
- * the box was unticked before this edit and is ticked now. GitHub lets only
- * people with write access tick a box in another user's comment.
+ * Someone ticked an action box on VerdictQA's own PR comment: it was unticked
+ * before this edit and is ticked now. GitHub lets only people with write
+ * access tick a box in another user's comment. Returns the level box ticked, if any.
  */
-function ticksRerunBox(event: z.infer<typeof issueCommentEvent>): boolean {
+function tickedOnOurComment(
+  event: z.infer<typeof issueCommentEvent>,
+): { level?: Level } | undefined {
   const body = event.comment.body ?? '';
   const before = event.changes?.body?.from;
-  return (
-    event.sender?.type !== 'Bot' &&
-    body.includes(COMMENT_MARKER) &&
-    before !== undefined &&
-    isRerunTicked(body) &&
-    !isRerunTicked(before)
-  );
+  if (event.sender?.type === 'Bot' || !body.includes(COMMENT_MARKER) || before === undefined)
+    return undefined;
+  return tickedAction(before, body);
 }
 
 function decideComment(payload: unknown): ReviewDecision {
@@ -98,8 +96,8 @@ function decideComment(payload: unknown): ReviewDecision {
   if (!parsed.success) return { kind: 'ignore', reason: 'unexpected issue_comment payload' };
   const { action, installation, repository, issue, comment } = parsed.data;
   if (action === 'edited') {
-    if (!issue.pull_request || !ticksRerunBox(parsed.data))
-      return { kind: 'ignore', reason: 'edit does not tick the re-run box' };
+    const ticked = issue.pull_request ? tickedOnOurComment(parsed.data) : undefined;
+    if (!ticked) return { kind: 'ignore', reason: 'edit does not tick a re-run box' };
     return {
       kind: 'review',
       review: {
@@ -107,6 +105,7 @@ function decideComment(payload: unknown): ReviewDecision {
         pr: issue.number,
         installationId: installation.id,
         trigger: 'comment',
+        ...(ticked.level && { level: ticked.level }),
       },
     };
   }
