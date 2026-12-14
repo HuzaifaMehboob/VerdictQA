@@ -22,7 +22,7 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
 - [x] **1.1 Playwright `trace.zip` leaks the Vercel bypass header.** (#36: no traces while the bypass secret is set; the old traces were deleted 2026-12-12)
   - Disable traces for protected previews, or strip the `x-vercel-protection-bypass` header from traces and delete traces after triage.
   - Done when: no stored trace, screenshot, log or report contains the bypass secret (add a test that asserts this).
-- [ ] **1.2 Secret scan of the full git history.**
+- [x] **1.2 Secret scan of the full git history.** (#36, #38)
   - Remove `JIRA_API_TOKEN` from `.env` (store it with the credentials command instead).
   - Run `gitleaks detect` (or `trufflehog git`) over the whole history.
   - Rotate every secret ever committed: Jira token, GitHub App private key, webhook secret, Vercel bypass secret.
@@ -31,13 +31,19 @@ Make VerdictQA safe, installable and trustworthy for teams other than the mainta
   - Add `gitleaks` to CI so it can't happen again.
   - Done when: scan of full history is clean, CI runs the scan on every PR.
   - Status 2026-12-12: the full-history gitleaks run is clean and CI scans every push and PR (#36). Left: move `JIRA_API_TOKEN` to encrypted storage (the worker reads tickets with it from the fix that follows #37), then rotate the Jira token and the Vercel bypass secret.
-- [ ] **1.3 Land open PRs.**
+  - Done 2026-12-14: `JIRA_API_TOKEN` lives in encrypted storage only (#38), and the Jira token and Vercel bypass secret are rotated, the old ones revoked.
+- [x] **1.3 Land open PRs.** (#30 merged; #27 is a draft)
   - Merge #30 (`review-status`).
   - #27 (`code-graph`) stays a draft until after v1.0.0 (section 5): nothing uses the graph yet. It regenerates its migration when it lands.
   - Done when: `main` has a single, linear migration sequence and CI is green.
 - [x] **1.4 Re-queue jobs stuck in `running` after a worker restart.** (#36)
   - On worker start, find jobs in `running` whose lease/heartbeat expired and move them back to `queued` (with an attempt counter and a max-attempts limit).
   - Done when: killing the worker mid-run and restarting it finishes the job automatically (covered by a test).
+- [x] **1.5 Safe for untrusted PRs and networks.** (#40, #41, #42; found in a review on 2026-12-12)
+  - The API and dashboard listen on `127.0.0.1` only (#40).
+  - Only the repo's owner, members and collaborators can start a review by comment (#41).
+  - The reviewer's Read, Grep and Glob stay inside the PR's checkout. Claude and the generated tests get no app secrets, and everything posted on a PR is masked (#42).
+  - Left for after v1.0.0: run generated tests in their own container, so they cannot read the worker's key file.
 
 ## 2. Needed so another organization can install and run it
 
