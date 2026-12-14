@@ -103,7 +103,7 @@ describe('API', () => {
       installation: { id: 4242 },
       repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
       issue: { number: 7, pull_request: { url: 'https://api.github.com/x' } },
-      comment: { body: '@verdictqa review', user: { type: 'User' } },
+      comment: { body: '@verdictqa review', user: { type: 'User' }, author_association: 'OWNER' },
     });
     const response = await deliver('issue_comment', comment, await signer.sign(comment));
     expect(response.json()).toEqual({
