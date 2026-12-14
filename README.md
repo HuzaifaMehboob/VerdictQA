@@ -86,7 +86,7 @@ through smee.io. Full setup, including the GitHub App permissions, is in
 | You do                                                  | VerdictQA does                                                                                               |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Label a PR `verdictqa-review`                           | Reviews it, then re-reviews each push (changed files only)                                                   |
-| Comment `@verdictqa review` or `@verdictqa review high` | Reviews it once, at that level                                                                               |
+| Comment `@verdictqa review` or `@verdictqa review high` | Reviews it once, at that level (comments from the repo's owner, members and collaborators only)              |
 | Label a PR `ready-for-qa`                               | Tests the preview against the Jira ticket's acceptance criteria                                              |
 | React 👍 / 👎 on an inline comment                      | Learns: a kind of finding with enough 👎 from your team is turned off for the repo (P0s are always reported) |
 | Add `.verdictqa/rules.md` to the repo                   | Applies your team's rules in every review                                                                    |

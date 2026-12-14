@@ -19,6 +19,8 @@ import { z } from 'zod';
 export const READY_LABEL = 'ready-for-qa';
 export const REVIEW_LABEL = 'verdictqa-review';
 const REVIEW_COMMAND = /(^|\s)@verdictqa\s+review(?:\s+(low|medium|high))?\b/i;
+/** Who may ask for a review in a comment; others (fork authors, strangers) would spend the owner's Claude usage. */
+const COMMENT_ROLES = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 export interface QueuedRun {
   /** Missing when neither the branch nor the title has a Jira key. */
@@ -70,7 +72,11 @@ const issueCommentEvent = z.object({
   installation: z.object({ id: z.number() }),
   repository: z.object({ full_name: z.string() }),
   issue: z.object({ number: z.number(), pull_request: z.object({}).passthrough().optional() }),
-  comment: z.object({ body: z.string().nullable(), user: z.object({ type: z.string() }) }),
+  comment: z.object({
+    body: z.string().nullable(),
+    user: z.object({ type: z.string() }),
+    author_association: z.string().optional(),
+  }),
   /** Who made the change; on an edit, the person who ticked the box (not the comment's author). */
   sender: z.object({ type: z.string() }).optional(),
   changes: z.object({ body: z.object({ from: z.string() }).optional() }).optional(),
@@ -116,6 +122,9 @@ function decideComment(payload: unknown): ReviewDecision {
   if (comment.user.type === 'Bot') return { kind: 'ignore', reason: 'comment by a bot' };
   const command = REVIEW_COMMAND.exec(comment.body ?? '');
   if (!command) return { kind: 'ignore', reason: 'comment does not ask for a review' };
+  if (!COMMENT_ROLES.has(comment.author_association ?? '')) {
+    return { kind: 'ignore', reason: 'comment by someone without a role on the repo' };
+  }
   const level = command[2]?.toLowerCase() as Level | undefined;
   return {
     kind: 'review',

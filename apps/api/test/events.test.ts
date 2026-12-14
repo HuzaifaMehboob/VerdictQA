@@ -108,12 +108,13 @@ describe('decideEvent', () => {
       type = 'User',
       action = 'created',
       pullRequest = true,
+      role = 'OWNER',
     } = {}) => ({
       action,
       installation: { id: 4242 },
       repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
       issue: { number: 7, ...(pullRequest && { pull_request: { url: 'x' } }) },
-      comment: { body, user: { type } },
+      comment: { body, user: { type }, author_association: role },
     });
     expect(decideReview('issue_comment', comment())).toEqual({
       kind: 'review',
@@ -139,13 +140,42 @@ describe('decideEvent', () => {
     expect(decideReview('issue_comment', comment({ action: 'edited' })).kind).toBe('ignore');
   });
 
+  it('takes "@verdictqa review" only from the owner, members and collaborators', () => {
+    const comment = (role?: string) => ({
+      action: 'created',
+      installation: { id: 4242 },
+      repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
+      issue: { number: 7, pull_request: { url: 'x' } },
+      comment: {
+        body: '@verdictqa review',
+        user: { type: 'User' },
+        ...(role && { author_association: role }),
+      },
+    });
+    for (const role of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+      expect(decideReview('issue_comment', comment(role)).kind).toBe('review');
+    }
+    for (const role of [
+      'CONTRIBUTOR',
+      'FIRST_TIME_CONTRIBUTOR',
+      'FIRST_TIMER',
+      'NONE',
+      undefined,
+    ]) {
+      expect(decideReview('issue_comment', comment(role))).toMatchObject({
+        kind: 'ignore',
+        reason: 'comment by someone without a role on the repo',
+      });
+    }
+  });
+
   it('takes the level from an "@verdictqa review <level>" comment', () => {
     const comment = (body: string) => ({
       action: 'created',
       installation: { id: 4242 },
       repository: { full_name: 'HuzaifaMehboob/VerdictQA' },
       issue: { number: 7, pull_request: { url: 'x' } },
-      comment: { body, user: { type: 'User' } },
+      comment: { body, user: { type: 'User' }, author_association: 'OWNER' },
     });
     expect(decideReview('issue_comment', comment('@verdictqa review high'))).toMatchObject({
       kind: 'review',
