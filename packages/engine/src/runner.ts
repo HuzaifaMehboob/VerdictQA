@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { secretMasker } from '@qa/shared';
-import { runProcess, type ProcessRunner } from './process';
+import { childEnv, runProcess, type ProcessRunner } from './process';
 
 export class RunError extends Error {
   override name = 'RunError';
@@ -69,7 +69,13 @@ export async function runPlaywright(options: RunPlaywrightOptions): Promise<unkn
       cwd: root,
       timeoutMs: options.timeoutMs ?? 15 * 60_000,
       env: {
-        ...process.env,
+        // Model-written tests run here: give them what playwright.config.ts reads, no other secrets.
+        ...childEnv(
+          (name) =>
+            name === 'VERCEL_AUTOMATION_BYPASS_SECRET' ||
+            name === 'CI' ||
+            name.startsWith('PLAYWRIGHT_'),
+        ),
         BASE_URL: options.baseUrl,
         // Playwright only runs files inside its testDir; specs may live outside tests/qa
         // (e.g. a worker's per-job copy), so point testDir at their folder.

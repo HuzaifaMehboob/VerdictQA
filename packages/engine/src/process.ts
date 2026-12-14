@@ -25,6 +25,39 @@ export class ProcessTimeoutError extends Error {
   override name = 'ProcessTimeoutError';
 }
 
+/** What any child process needs to start: search path, home, temp, locale, proxy and Windows system folders. */
+const SYSTEM_ENV = new Set([
+  'PATH',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'NODE_EXTRA_CA_CERTS',
+]);
+
+/**
+ * The system variables plus the ones `keep` accepts, and nothing else: a child
+ * that runs model-written or PR-influenced work never sees the app's secrets.
+ */
+export function childEnv(
+  keep: (name: string) => boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(env).filter(([name]) => SYSTEM_ENV.has(name.toUpperCase()) || keep(name)),
+  );
+}
+
 /** Spawns without a shell, collects stdout/stderr as text, and kills the process on timeout. */
 export const runProcess: ProcessRunner = (command, args, { cwd, input, env, timeoutMs }) =>
   new Promise((resolve, reject) => {

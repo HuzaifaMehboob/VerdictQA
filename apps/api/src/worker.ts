@@ -13,7 +13,7 @@ import {
 import { getTicket, loadDotEnv, ticketsFileSource, vercelBypassHeaders } from '@qa/engine';
 import { loadConfig, repoSettingsSchema, secretMasker } from '@qa/shared';
 import { parseWorkerEnv } from './env';
-import { createGitHub } from './github/github-app';
+import { createGitHub, withMasking } from './github/github-app';
 import { repoRoot } from './root';
 import { workOnce, type WorkerDeps } from './worker/process-job';
 import { announceQueued, reviewOnce, type ReviewDeps } from './worker/process-review';
@@ -50,7 +50,7 @@ try {
   const runStore = new RunStore(db);
   const crashedRuns = runStore.crashRunning(stopped);
   if (crashedRuns > 0) log(`${crashedRuns} run(s) marked crashed: ${stopped}`);
-  const github = createGitHub(env.github);
+  const github = withMasking(createGitHub(env.github), mask);
   const repoSettings = (repo: string) => {
     const saved = settingsStore.get(repo);
     const parsed = saved && repoSettingsSchema.safeParse(saved.settings);

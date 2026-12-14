@@ -89,10 +89,29 @@ describe('askClaude', () => {
       '--tools',
       'Read,Grep,Glob',
       '--allowedTools',
-      'Read,Grep,Glob',
+      // Only inside the working folder: a PR cannot make the reviewer read keys or /proc.
+      'Read(./**),Grep(./**),Glob(./**)',
     ]);
     expect(options.cwd).toBe('/work/repo');
     expect(options.timeoutMs).toBe(10 * 60_000);
+  });
+
+  it("gives the Claude process its login and system variables, not the app's secrets", async () => {
+    vi.stubEnv('GITHUB_WEBHOOK_SECRET', 'webhook-secret');
+    vi.stubEnv('ENCRYPTION_KEY', 'encryption-key');
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'claude-login');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/data/claude');
+    const run = fakeRunner(success('{}'));
+    await askClaude({ model: 'm', prompt: 'p' }, { run });
+    const [, , options] = run.mock.calls[0]!;
+    vi.unstubAllEnvs();
+    expect(options.env).toMatchObject({
+      CLAUDE_CODE_OAUTH_TOKEN: 'claude-login',
+      CLAUDE_CONFIG_DIR: '/data/claude',
+    });
+    expect(Object.keys(options.env ?? {}).some((name) => name.toUpperCase() === 'PATH')).toBe(true);
+    expect(options.env).not.toHaveProperty('GITHUB_WEBHOOK_SECRET');
+    expect(options.env).not.toHaveProperty('ENCRYPTION_KEY');
   });
 
   it('passes a custom system prompt', async () => {
