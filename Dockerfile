@@ -20,6 +20,7 @@ COPY apps/demo/package.json apps/demo/
 COPY apps/web/package.json apps/web/
 COPY packages/db/package.json packages/db/
 COPY packages/context/package.json packages/context/
+COPY packages/graph/package.json packages/graph/
 COPY packages/engine/package.json packages/engine/
 COPY packages/review/package.json packages/review/
 COPY packages/shared/package.json packages/shared/

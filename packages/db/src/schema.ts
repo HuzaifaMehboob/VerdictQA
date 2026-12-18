@@ -293,3 +293,4 @@ export const findingReactions = sqliteTable(
   },
   (table) => [index('finding_reactions_finding_idx').on(table.findingId)],
 );
+export * from './graph-schema';
