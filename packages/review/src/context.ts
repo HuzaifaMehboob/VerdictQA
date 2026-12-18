@@ -15,6 +15,8 @@ export interface ReviewContextOptions {
   maxTokens: number;
   callersPerSymbol: number;
   testsPerSymbol: number;
+  /** Tokens for the repo map in the system prompt (indexed sources only); 0: none. */
+  repoMapTokens?: number;
 }
 
 /** One reviewer call: its files (a large file may be one of several pieces) and its packed context. */
@@ -82,7 +84,7 @@ export async function planContextParts(
   files: DiffFile[],
   options: ReviewContextOptions,
   maxChunkChars: number,
-): Promise<{ parts: ReviewPart[]; report: ContextReport }> {
+): Promise<{ parts: ReviewPart[]; repoMap: string; report: ContextReport }> {
   const changed: ChangedFile[] = files.map((file) => ({
     path: file.path,
     ...(file.oldPath && { oldPath: file.oldPath }),
@@ -90,7 +92,7 @@ export async function planContextParts(
     touched: touchedRanges(file),
     size: file.numbered.length,
   }));
-  const { clusters, report } = await buildReviewContext({
+  const { clusters, repoMap, report } = await buildReviewContext({
     files: changed,
     source: options.source,
     limits: {
@@ -98,6 +100,7 @@ export async function planContextParts(
       maxClusterSize: maxChunkChars,
       callersPerSymbol: options.callersPerSymbol,
       testsPerSymbol: options.testsPerSymbol,
+      repoMapTokens: options.repoMapTokens ?? 0,
     },
   });
   const byPath = new Map(files.map((file) => [file.path, file]));
@@ -109,7 +112,7 @@ export async function planContextParts(
       context: rendered,
     }));
   });
-  return { parts, report };
+  return { parts, repoMap, report };
 }
 
 /** Most cited lines shown to the verifier per finding, and in all. */

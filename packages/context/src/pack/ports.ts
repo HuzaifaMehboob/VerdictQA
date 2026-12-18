@@ -27,4 +27,8 @@ export interface ContextSource {
   tests(symbol: ChangedSymbol, limit: number): Promise<CodeSnippet[]>;
   /** Lines of a file, cut to the file's length; null when the file is missing. */
   snippet(rev: Rev, path: string, range: LineRange): Promise<CodeSnippet | null>;
+  /** Files a file imports or is imported by (from an index); lets unrelated-looking changes share a call. */
+  neighbors?(path: string): Promise<string[]>;
+  /** A short map of the code around the changed files, within a token budget; empty when unknown. */
+  repoMap?(focus: string[], maxTokens: number): Promise<string>;
 }

@@ -211,6 +211,15 @@ export class DrizzleGraphStore implements GraphStore {
       .map(toImport);
   }
 
+  async findImports(repoId: number, fromPath: string): Promise<ImportEdge[]> {
+    return this.db
+      .select()
+      .from(graphImports)
+      .where(and(eq(graphImports.repoId, repoId), eq(graphImports.fromPath, fromPath)))
+      .all()
+      .map(toImport);
+  }
+
   async routesFor(repoId: number, paths: string[]): Promise<RouteLink[]> {
     const out: RouteLink[] = [];
     for (const chunk of chunks(paths)) {

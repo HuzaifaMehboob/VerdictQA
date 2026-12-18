@@ -86,4 +86,33 @@ describe('buildReviewContext with the fallback source', () => {
     expect(await source.references(symbol, 3)).toEqual([]);
     expect(searched).toBe(0);
   });
+
+  it('links changed files that share an unchanged neighbor', async () => {
+    const { reader, search } = memoryRepo(base, head);
+    const fallback = new FallbackSource({ reader, search, indexer: new TreeSitterIndexer() });
+    const neighbors: Record<string, string[]> = {
+      'src/pricing.ts': ['src/shared.ts', 'src/hub.ts'],
+      'src/other.ts': ['src/shared.ts', 'src/hub.ts'],
+    };
+    const source = Object.assign(Object.create(fallback) as FallbackSource, {
+      neighbors: async (path: string) => neighbors[path] ?? [],
+      repoMap: async () => 'src/pricing.ts: totalPrice',
+    });
+    const small = { ...limits, repoMapTokens: 100 };
+    const { clusters, repoMap, report } = await buildReviewContext({
+      files,
+      source,
+      limits: small,
+    });
+    expect(clusters.map((c) => [c.cluster.paths, c.cluster.reason])).toEqual([
+      [['src/pricing.ts', 'src/other.ts'], 'linked'],
+    ]);
+    expect(report.sharedLinks).toBe(2);
+    expect(repoMap).toBe('src/pricing.ts: totalPrice');
+
+    const without = await buildReviewContext({ files, source: fallback, limits: small });
+    expect(without.clusters.map((c) => c.cluster.reason)).toEqual(['single']);
+    expect(without.report.sharedLinks).toBe(0);
+    expect(without.repoMap).toBe('');
+  });
 });

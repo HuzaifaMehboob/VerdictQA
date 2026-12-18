@@ -209,6 +209,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
           maxTokens: profile.context.maxTokens,
           callersPerSymbol: profile.context.callersPerSymbol,
           testsPerSymbol: profile.context.testsPerSymbol,
+          repoMapTokens: profile.context.repoMapTokens,
         },
       }),
       repoDir: dir,

@@ -133,6 +133,21 @@ describe('IndexSource', () => {
     ]);
   });
 
+  it('lists neighbors from imports both ways', async () => {
+    expect(await source.neighbors('src/pricing.ts')).toEqual([
+      'src/cart.ts',
+      'test/pricing.test.ts',
+    ]);
+    expect(await source.neighbors('src/cart.ts')).toEqual(['src/pricing.ts']);
+  });
+
+  it('maps the changed file first, then its neighbors, within the budget', async () => {
+    const map = await source.repoMap(['src/pricing.ts'], 500);
+    expect(map.split('\n')[0]).toMatch(/^src\/pricing\.ts: function totalPrice/);
+    expect(map).toContain('src/cart.ts: function checkout');
+    expect(await source.repoMap(['src/pricing.ts'], 5)).toBe('');
+  });
+
   it('asks the head source when the index knows no uses', async () => {
     const spy = vi.spyOn(fallback, 'references');
     const symbol = { ...(await changed()), name: 'nothingUsesThis' };
