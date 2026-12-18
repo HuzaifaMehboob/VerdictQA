@@ -168,6 +168,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       await (deps.checkout ?? checkoutCommit)({
         repo: review.repo,
         sha: pull.headSha,
+        baseSha: pull.baseSha,
         token: await deps.github.installationToken(review.installationId),
         dir,
       });
