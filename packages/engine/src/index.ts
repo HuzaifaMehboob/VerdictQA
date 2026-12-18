@@ -44,7 +44,7 @@ export {
   prepareTestCode,
   writeTest,
 } from './plan';
-export { runProcess } from './process';
+export { childEnv, runProcess } from './process';
 export type { ProcessResult, ProcessRunner } from './process';
 export { readErrorDetails, triageFailures } from './repair';
 export type { TriageOptions } from './repair';
