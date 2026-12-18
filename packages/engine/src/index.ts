@@ -8,6 +8,7 @@ export {
   claudeAsk,
   ClaudeError,
   DEFAULT_SYSTEM_PROMPT,
+  mcpArgs,
   userMessage,
 } from './claude';
 export type {
@@ -15,6 +16,7 @@ export type {
   AskClaudeOptions,
   AskClaudeRequest,
   ClaudeAnswer,
+  McpServerConfig,
   TokenUsage,
   UsageStep,
 } from './claude';

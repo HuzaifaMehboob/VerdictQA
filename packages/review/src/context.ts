@@ -7,6 +7,7 @@ import {
   type ContextSource,
   type LineRange,
 } from '@qa/context';
+import type { McpServerConfig } from '@qa/engine';
 import type { DiffFile } from './diff';
 import type { Finding } from './findings';
 
@@ -21,6 +22,8 @@ export interface ReviewContextOptions {
   repoMapTokens?: number;
   /** Recent commits of the base (files each changed), for co-change hints; none: no hints. */
   history?: () => Promise<string[][]>;
+  /** MCP servers the reviewer and verifier may call (the code graph's tools). */
+  mcpServers?: Record<string, McpServerConfig>;
 }
 
 /** One reviewer call: its files (a large file may be one of several pieces) and its packed context. */

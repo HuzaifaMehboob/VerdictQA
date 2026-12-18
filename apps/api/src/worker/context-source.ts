@@ -2,14 +2,53 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isIndexable, TreeSitterIndexer, type ContextSource } from '@qa/context';
-import { childEnv, runProcess, type ProcessRunner } from '@qa/engine';
+import { childEnv, runProcess, type McpServerConfig, type ProcessRunner } from '@qa/engine';
 import { IndexSource, indexCommit, type GraphStore } from '@qa/graph';
 import { gitContextSource, gitRepoReader, type GitSourceOptions } from '@qa/review';
+import { INDEX_MCP_NAME } from '../index-mcp/server';
 
 /** The code graph for the worker: the store, and the repo's id in it. */
 export interface GraphDeps {
   store: GraphStore;
   repoId: (repo: string, installationId: number) => number;
+  /** With these, the reviewer also gets the graph as MCP tools (see `indexMcpServer`). */
+  mcp?: { dbPath: string; root: string };
+}
+
+/** The context source for a review, and the MCP servers its reviewer calls may use. */
+export interface ReviewContextSource {
+  source: ContextSource;
+  mcpServers?: Record<string, McpServerConfig>;
+}
+
+/**
+ * The code-graph MCP server for one review: runs `index-mcp/main.ts` with tsx,
+ * read-only, scoped to the repo id, the checkout and the base commit.
+ */
+export function indexMcpServer(input: {
+  root: string;
+  dbPath: string;
+  repoId: number;
+  repoDir: string;
+  baseSha: string;
+  changedPaths: string[];
+}): Record<string, McpServerConfig> {
+  return {
+    [INDEX_MCP_NAME]: {
+      command: process.execPath,
+      args: [
+        path.join(input.root, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+        path.join(input.root, 'apps', 'api', 'src', 'index-mcp', 'main.ts'),
+      ],
+      env: {
+        QA_DB_PATH: input.dbPath,
+        INDEX_REPO_ID: String(input.repoId),
+        INDEX_REPO_DIR: input.repoDir,
+        INDEX_BASE_SHA: input.baseSha,
+        INDEX_CHANGED: JSON.stringify(input.changedPaths),
+      },
+    },
+  };
 }
 
 /** Folders never indexed: generated, vendored or built code. */
@@ -101,9 +140,9 @@ export interface ContextSourceInput extends GitSourceOptions {
  * brought up to date incrementally, when the worker has a graph; otherwise, or
  * if indexing fails, the search-based source over the checkout.
  */
-export async function reviewContextSource(input: ContextSourceInput): Promise<ContextSource> {
+export async function reviewContextSource(input: ContextSourceInput): Promise<ReviewContextSource> {
   const search = gitContextSource(input);
-  if (!input.graph) return search;
+  if (!input.graph) return { source: search };
   try {
     const repoId = input.graph.repoId(input.repo, input.installationId);
     const files = await readCommitFiles(input.repoDir, input.baseSha, input.run);
@@ -122,17 +161,27 @@ export async function reviewContextSource(input: ContextSourceInput): Promise<Co
     } finally {
       await indexer.dispose?.();
     }
-    return new IndexSource({
+    const source = new IndexSource({
       store: input.graph.store,
       repoId,
       reader: gitRepoReader(input),
       head: search,
       changedPaths: new Set(input.changedPaths),
     });
+    const { mcp } = input.graph;
+    if (!mcp) return { source };
+    const servers = indexMcpServer({
+      ...mcp,
+      repoId,
+      repoDir: input.repoDir,
+      baseSha: input.baseSha,
+      changedPaths: input.changedPaths,
+    });
+    return { source, mcpServers: servers };
   } catch (error) {
     input.log(
       `index unavailable, using search: ${error instanceof Error ? error.message : String(error)}`,
     );
-    return search;
+    return { source: search };
   }
 }

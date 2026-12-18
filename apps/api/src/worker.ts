@@ -78,6 +78,7 @@ try {
     graph: {
       store: new DrizzleGraphStore(db),
       repoId: (repo, installationId) => upsertRepo(db, repo, installationId),
+      mcp: { dbPath: env.dbPath, root },
     },
     log,
   };

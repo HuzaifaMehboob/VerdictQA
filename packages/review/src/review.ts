@@ -198,6 +198,7 @@ export async function reviewDiff({
     hasCriteria: Boolean(criteria?.items.length),
     suppressedKinds,
     withContext: Boolean(context),
+    graphTools: Boolean(context?.mcpServers),
     repoMap: planned.repoMap,
     coChange: planned.coChange,
   });
@@ -222,6 +223,7 @@ export async function reviewDiff({
         label,
         tools: READ_ONLY_TOOLS,
         cwd: repoDir,
+        ...(context?.mcpServers && { mcpServers: context.mcpServers }),
       },
       validate: parseReviewAnswer,
       Invalid: ReviewAnswerError,
@@ -253,6 +255,7 @@ export async function reviewDiff({
           files: reviewed,
           repoDir,
           ...(context && { cited: await citedCode(found, context.source) }),
+          ...(context?.mcpServers && { mcpServers: context.mcpServers }),
           rules,
           suppressedKinds,
         })

@@ -6,7 +6,7 @@ import { FallbackSource } from '@qa/context';
 import { openDb, upsertRepo } from '@qa/db';
 import { DrizzleGraphStore, IndexSource } from '@qa/graph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readCommitFiles, reviewContextSource } from '../src/worker/context-source';
+import { indexMcpServer, readCommitFiles, reviewContextSource } from '../src/worker/context-source';
 
 let dir: string;
 let base: string;
@@ -69,8 +69,9 @@ describe('reviewContextSource', () => {
       repoId: (repo: string, id: number) => upsertRepo(db, repo, id),
     };
     const args = input(graph);
-    const source = await reviewContextSource(args);
+    const { source, mcpServers } = await reviewContextSource(args);
     expect(source).toBeInstanceOf(IndexSource);
+    expect(mcpServers).toBeUndefined();
     expect(args.log).toHaveBeenCalledWith(
       expect.stringMatching(/^index: full, 2 file\(s\) parsed/),
     );
@@ -82,14 +83,57 @@ describe('reviewContextSource', () => {
   });
 
   it('uses the search-based source without a graph, or when indexing fails', async () => {
-    expect(await reviewContextSource(input())).toBeInstanceOf(FallbackSource);
+    expect((await reviewContextSource(input())).source).toBeInstanceOf(FallbackSource);
     const broken = input({
       store: new DrizzleGraphStore(openDb(':memory:')),
       repoId: () => {
         throw new Error('no repo');
       },
     });
-    expect(await reviewContextSource(broken)).toBeInstanceOf(FallbackSource);
+    expect((await reviewContextSource(broken)).source).toBeInstanceOf(FallbackSource);
     expect(broken.log).toHaveBeenCalledWith('index unavailable, using search: no repo');
+  });
+});
+
+describe('indexMcpServer', () => {
+  it('starts the graph server with tsx, scoped by env, with no secrets', () => {
+    const servers = indexMcpServer({
+      root: '/app',
+      dbPath: '/data/qa.db',
+      repoId: 7,
+      repoDir: '/app/runs/reviews/1',
+      baseSha: 'a'.repeat(40),
+      changedPaths: ['src/a.ts'],
+    });
+    expect(servers['verdictqa-index']).toEqual({
+      command: process.execPath,
+      args: ['/app/node_modules/tsx/dist/cli.mjs', '/app/apps/api/src/index-mcp/main.ts'],
+      env: {
+        QA_DB_PATH: '/data/qa.db',
+        INDEX_REPO_ID: '7',
+        INDEX_REPO_DIR: '/app/runs/reviews/1',
+        INDEX_BASE_SHA: 'a'.repeat(40),
+        INDEX_CHANGED: '["src/a.ts"]',
+      },
+    });
+  });
+
+  it('comes with the index source when the graph has MCP settings', async () => {
+    const db = openDb(':memory:');
+    const graph = {
+      store: new DrizzleGraphStore(db),
+      repoId: (repo: string, id: number) => upsertRepo(db, repo, id),
+      mcp: { dbPath: '/data/qa.db', root: '/app' },
+    };
+    const { mcpServers } = await reviewContextSource({
+      repoDir: dir,
+      baseSha: base,
+      repo: 'acme/shop',
+      installationId: 1,
+      changedPaths: ['src/pricing.ts'],
+      log: vi.fn(),
+      graph,
+    });
+    expect(Object.keys(mcpServers ?? {})).toEqual(['verdictqa-index']);
   });
 });
