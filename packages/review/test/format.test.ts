@@ -205,6 +205,22 @@ describe('reviewSection', () => {
   });
 });
 
+describe('reviewBody rules note', () => {
+  const body = {
+    summary: '',
+    inline: [],
+    general: [],
+    skipped: [],
+    reviewedFiles: 1,
+    sha: 'abcdef123',
+  };
+  const note = 'This PR changes the review rules; the rules from the base branch were used.';
+  it('says when the PR changes the rules', () => {
+    expect(reviewBody({ ...body, rulesChanged: true })).toContain(`<sub>${note}</sub>`);
+    expect(reviewBody(body)).not.toContain(note);
+  });
+});
+
 describe('reviewBody confidence reason', () => {
   const body = {
     summary: '',

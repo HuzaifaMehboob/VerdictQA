@@ -89,6 +89,8 @@ export interface ReviewBodyInput {
   suppressed?: number;
   /** Kinds the team turned off for the repo, named so it is never a silent filter. */
   suppressedKinds?: string[];
+  /** The PR edits the review rules file; the base branch's rules were used. */
+  rulesChanged?: boolean;
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -108,6 +110,7 @@ export function reviewBody({
   repeated = 0,
   suppressed = 0,
   suppressedKinds = [],
+  rulesChanged = false,
 }: ReviewBodyInput): string {
   const all = [...inline, ...general];
   const counts = (['P0', 'P1', 'P2'] as const)
@@ -130,6 +133,7 @@ export function reviewBody({
     lines.push('', `Confidence reason: ${neutralize(confidenceReason.trim())}`);
 
   const notes = [
+    rulesChanged && 'This PR changes the review rules; the rules from the base branch were used.',
     rejected > 0 && `${plural(rejected, 'finding')} dropped by the verifier`,
     repeated > 0 && `${repeated} already reported`,
     suppressedKinds.length > 0

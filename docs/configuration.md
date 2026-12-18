@@ -108,7 +108,7 @@ the file. `target.allowProduction` and `jira.*` always come from the file.
 
 ## Team review rules: `.verdictqa/rules.md`
 
-A Markdown file in the reviewed repo, read at each PR's head commit. Both the
+A Markdown file in the reviewed repo, read from the PR's base commit, so changes to it in a PR apply after it merges. Both the
 reviewer and the verifier apply it, so a rule can ask for findings the
 reviewer would otherwise leave out (conventions included). Changing the rules
 makes every file count as changed, so the next review covers the whole PR
