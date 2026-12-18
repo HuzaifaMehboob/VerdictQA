@@ -76,6 +76,7 @@ export {
   scoreRisk,
 } from './level';
 export type {
+  ContextProfile,
   LevelProfile,
   LevelRequest,
   LevelSettings,
@@ -98,3 +99,7 @@ export {
   withNotes,
 } from './overview';
 export type { ChangeRow, Diagram, StoredOverview } from './overview';
+export { citedCode, planContextParts, splitLargeFile, touchedRanges } from './context';
+export type { ReviewContextOptions, ReviewPart } from './context';
+export { gitCodeSearch, gitContextSource, gitRepoReader } from './git-source';
+export type { GitSourceOptions } from './git-source';

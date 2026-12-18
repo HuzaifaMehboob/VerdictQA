@@ -20,16 +20,34 @@ export interface LevelProfile {
   maxInline: number;
   /** Further capped by `usage.maxPerRun` and the monthly budget. */
   maxCalls: number;
+  /** The context pack (Phase 1): off until the eval shows it helps. */
+  context: ContextProfile;
+}
+
+export interface ContextProfile {
+  mode: 'off' | 'pack';
+  /** Tokens per reviewer call for the diff and the packed context together. */
+  maxTokens: number;
+  callersPerSymbol: number;
+  testsPerSymbol: number;
 }
 
 export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
-  low: { model: 'parse', verifyModel: 'parse', strictness: 'low', maxInline: 3, maxCalls: 2 },
+  low: {
+    model: 'parse',
+    verifyModel: 'parse',
+    strictness: 'low',
+    maxInline: 3,
+    maxCalls: 2,
+    context: { mode: 'off', maxTokens: 20_000, callersPerSymbol: 2, testsPerSymbol: 1 },
+  },
   medium: {
     model: 'repair',
     verifyModel: 'parse',
     strictness: 'medium',
     maxInline: 10,
     maxCalls: 10,
+    context: { mode: 'off', maxTokens: 40_000, callersPerSymbol: 4, testsPerSymbol: 2 },
   },
   high: {
     model: 'repair',
@@ -37,6 +55,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     strictness: 'high',
     maxInline: 50,
     maxCalls: 25,
+    context: { mode: 'off', maxTokens: 70_000, callersPerSymbol: 6, testsPerSymbol: 3 },
   },
 };
 

@@ -51,6 +51,8 @@ export interface ReviewInstructionsInput {
   hasCriteria?: boolean;
   /** Finding kinds the team turned off with 👎: never report them. */
   suppressedKinds?: string[];
+  /** The prompt carries packed code context: ask for evidence the verifier can check. */
+  withContext?: boolean;
 }
 
 /** One part's material: the PR text, the ticket's criteria and this part's diff. */
@@ -62,6 +64,8 @@ export interface ReviewPromptInput {
   parts: number;
   /** The linked ticket's acceptance criteria; the reviewer says which ones the diff touches. */
   criteria?: { ticket: string; items: CriterionRef[] };
+  /** Packed code context for this part (callers, types, tests), already rendered. */
+  context?: string;
 }
 
 export function reviewSystem({
@@ -70,7 +74,11 @@ export function reviewSystem({
   strictness = 'medium',
   hasCriteria = false,
   suppressedKinds = [],
+  withContext = false,
 }: ReviewInstructionsInput): string {
+  const evidenceField = withContext
+    ? `, "evidence": [{"path": "<file>", "start": <first line>, "end": <last line>}]`
+    : '';
   const criteriaField = hasCriteria
     ? `,\n "criteria": [{"id": "<criterion id>", "touched": true | false, "note": "<one short sentence: what in this diff implements it, or that nothing does>"}]`
     : '';
@@ -86,6 +94,8 @@ export function reviewSystem({
     STRICTNESS_NOTE[strictness],
     suppressedKinds.length > 0 &&
       `The team turned these kinds off for this repository; report them only as P0, and do not report a smaller problem of these kinds under another kind: ${suppressedKinds.join(', ')}.`,
+    withContext &&
+      'Code context (changed signatures, callers, types, tests) comes with the diff; read more of the repository only when it is not enough. In each finding, "evidence" lists up to 5 line ranges you relied on, from the context headers or files you read.',
   ].filter(Boolean);
 
   return `${REVIEW_SYSTEM}
@@ -101,7 +111,7 @@ Reply with only this JSON object:
  "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
  "confidenceReason": "<one sentence, under 200 characters: why the score is what it is; name the concrete risk when it is below 5>",
  "files": [{"path": "<file path exactly as shown in the diff>", "change": "<one short sentence: what changed in this file>"}],
- "findings": [{"path": "<file path exactly as shown in the diff>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]${criteriaField}}
+ "findings": [{"path": "<file path exactly as shown in the diff>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"${evidenceField}}]${criteriaField}}
 
 ${notes.join('\n')}`;
 }
@@ -113,6 +123,7 @@ export function reviewPrompt({
   part,
   parts,
   criteria,
+  context = '',
 }: ReviewPromptInput): string {
   const about = description?.trim()
     ? description.trim().slice(0, DESCRIPTION_LIMIT)
@@ -130,7 +141,7 @@ export function reviewPrompt({
 Description:
 ${about}
 
-${criteriaBlock}Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}:
+${criteriaBlock}${context ? `${context}\n` : ''}Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}:
 
 ${diff}
 
