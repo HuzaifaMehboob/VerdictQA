@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { askValidated, type Ask } from '@qa/engine';
+import { askValidated, retryWithoutTools, type Ask } from '@qa/engine';
 import { diffHash, parseDiff, type DiffFile } from './diff';
 import {
   DEFAULT_MAX_INLINE,
@@ -57,6 +57,8 @@ export interface ReviewDiffOptions {
   };
   /** Most model calls this review may make (the verifier counts as one). */
   maxCalls?: number;
+  /** Most turns per reviewer or verifier call; past it the call is retried once without tools. */
+  maxTurns?: number;
   maxInline?: number;
   /** Which severities go inline (low: P0 · medium: P0, P1 · high: all). */
   strictness?: Strictness;
@@ -125,6 +127,7 @@ export async function reviewDiff({
   repoDir,
   previous = {},
   maxCalls = Number.POSITIVE_INFINITY,
+  maxTurns,
   maxInline = DEFAULT_MAX_INLINE,
   strictness = 'medium',
   ignorePaths = [],
@@ -180,11 +183,13 @@ export async function reviewDiff({
   }
   const found: Finding[] = [];
   const coverage = new Map<string, CriterionCoverage>();
+  // Reviewer and verifier calls use tools: past the turn limit they are retried once without them.
+  const toolAsk = maxTurns ? retryWithoutTools(ask, log) : ask;
   for (const [index, files] of chunks.entries()) {
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
     await step(`Reviewing part ${index + 1} of ${chunks.length}`);
     const answer = await askValidated({
-      ask,
+      ask: toolAsk,
       request: {
         model,
         system: REVIEW_SYSTEM,
@@ -203,6 +208,7 @@ export async function reviewDiff({
         label,
         tools: READ_ONLY_TOOLS,
         cwd: repoDir,
+        ...(maxTurns && { maxTurns }),
       },
       validate: parseReviewAnswer,
       Invalid: ReviewAnswerError,
@@ -228,8 +234,9 @@ export async function reviewDiff({
   const verified =
     verifyModel && chunks.length < maxCalls
       ? await verifyFindings({
-          ask,
+          ask: toolAsk,
           model: verifyModel,
+          maxTurns,
           findings: found,
           files: reviewed,
           repoDir,

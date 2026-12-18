@@ -44,6 +44,8 @@ export interface AskClaudeRequest {
   tools?: string[];
   /** Folder the call runs in (what the tools can read). Defaults to the temp folder. */
   cwd?: string;
+  /** Most model turns a call with tools may take; it fails with {@link MaxTurnsError} past it. */
+  maxTurns?: number;
 }
 
 export interface TokenUsage {
@@ -81,6 +83,11 @@ export class ClaudeError extends Error {
   override name = 'ClaudeError';
 }
 
+/** A call with tools used up its `maxTurns` before answering. */
+export class MaxTurnsError extends ClaudeError {
+  override name = 'MaxTurnsError';
+}
+
 export const DEFAULT_SYSTEM_PROMPT =
   'You are one step of an automated QA tool. Follow the instructions exactly and reply with only the requested output.';
 
@@ -109,10 +116,17 @@ const IMAGE_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
-export function claudeArgs(model: string, system: string, tools: string[] = []): string[] {
+export function claudeArgs(
+  model: string,
+  system: string,
+  tools: string[] = [],
+  maxTurns?: number,
+): string[] {
   // Each tool only inside the working folder (the PR's checkout): outside it, reads are refused.
   const allowed =
     tools.length > 0 ? ['--allowedTools', tools.map((tool) => `${tool}(./**)`).join(',')] : [];
+  // A turn limit only matters when tools can make the call loop.
+  const turns = tools.length > 0 && maxTurns ? ['--max-turns', String(maxTurns)] : [];
   return [
     '-p',
     '--model',
@@ -125,6 +139,7 @@ export function claudeArgs(model: string, system: string, tools: string[] = []):
     '--tools',
     tools.join(','),
     ...allowed,
+    ...turns,
     '--strict-mcp-config',
     '--setting-sources',
     '',
@@ -154,7 +169,12 @@ export async function askClaude(
 ): Promise<ClaudeAnswer> {
   const run = options.run ?? runProcess;
   const command = options.command ?? process.env.QA_CLAUDE_BIN ?? 'claude';
-  const args = claudeArgs(request.model, request.system ?? DEFAULT_SYSTEM_PROMPT, request.tools);
+  const args = claudeArgs(
+    request.model,
+    request.system ?? DEFAULT_SYSTEM_PROMPT,
+    request.tools,
+    request.maxTurns,
+  );
   const label = request.label ? `${request.label} ` : '';
   const input = await userMessage(request.prompt, request.images);
 
@@ -178,6 +198,11 @@ export async function askClaude(
   const durationMs = Math.round(performance.now() - started);
 
   const parsed = parseResult(output);
+  if (parsed.subtype === 'error_max_turns') {
+    throw new MaxTurnsError(
+      `Claude (${request.model}) ${label}used all ${request.maxTurns ?? '?'} turns without answering.`,
+    );
+  }
   if (parsed.is_error || parsed.subtype !== 'success' || parsed.result === undefined) {
     throw new ClaudeError(
       `Claude (${request.model}) ${label}failed: ${parsed.result ?? parsed.subtype}`,
