@@ -23,6 +23,7 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
+  gitHistory,
   reviewSection,
   scoreRisk,
   type CriterionRef,
@@ -177,6 +178,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
         baseSha: pull.baseSha,
         token: await deps.github.installationToken(review.installationId),
         dir,
+        ...(profile.context.mode === 'pack' && { historyDepth: profile.context.historyCommits }),
       });
       log(`review ${review.id}: checked out ${pull.headSha.slice(0, 7)}`);
     }
@@ -210,6 +212,14 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
           callersPerSymbol: profile.context.callersPerSymbol,
           testsPerSymbol: profile.context.testsPerSymbol,
           repoMapTokens: profile.context.repoMapTokens,
+          ...(profile.context.historyCommits > 0 && {
+            history: () =>
+              gitHistory({
+                repoDir: dir,
+                baseSha: pull.baseSha,
+                commits: profile.context.historyCommits,
+              }),
+          }),
         },
       }),
       repoDir: dir,

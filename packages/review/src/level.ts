@@ -32,6 +32,8 @@ export interface ContextProfile {
   testsPerSymbol: number;
   /** Tokens for the repo map in the system prompt (only with the code graph). */
   repoMapTokens: number;
+  /** Base commits read for co-change hints; 0: none. */
+  historyCommits: number;
 }
 
 export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
@@ -47,6 +49,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
       callersPerSymbol: 2,
       testsPerSymbol: 1,
       repoMapTokens: 0,
+      historyCommits: 0,
     },
   },
   medium: {
@@ -61,6 +64,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
       callersPerSymbol: 4,
       testsPerSymbol: 2,
       repoMapTokens: 1_000,
+      historyCommits: 300,
     },
   },
   high: {
@@ -75,6 +79,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
       callersPerSymbol: 6,
       testsPerSymbol: 3,
       repoMapTokens: 1_500,
+      historyCommits: 500,
     },
   },
 };

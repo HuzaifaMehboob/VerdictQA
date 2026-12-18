@@ -37,6 +37,7 @@ describe('LEVEL_PROFILES', () => {
           callersPerSymbol: 2,
           testsPerSymbol: 1,
           repoMapTokens: 0,
+          historyCommits: 0,
         },
       },
       medium: {
@@ -51,6 +52,7 @@ describe('LEVEL_PROFILES', () => {
           callersPerSymbol: 4,
           testsPerSymbol: 2,
           repoMapTokens: 1_000,
+          historyCommits: 300,
         },
       },
       high: {
@@ -65,6 +67,7 @@ describe('LEVEL_PROFILES', () => {
           callersPerSymbol: 6,
           testsPerSymbol: 3,
           repoMapTokens: 1_500,
+          historyCommits: 500,
         },
       },
     });

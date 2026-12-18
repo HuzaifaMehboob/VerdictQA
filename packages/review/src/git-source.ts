@@ -81,6 +81,33 @@ export function gitCodeSearch({
   };
 }
 
+/**
+ * The files each of the base's last `commits` commits changed, newest first.
+ * Empty when the clone has no history (a failure is not an error: hints are optional).
+ */
+export async function gitHistory({
+  repoDir,
+  baseSha,
+  commits,
+  run = runProcess,
+}: GitSourceOptions & { commits: number }): Promise<string[][]> {
+  const output = await run(
+    'git',
+    ['log', '--no-renames', '--name-only', '--format=%x00', '-n', String(commits), baseSha],
+    { cwd: repoDir, env: gitEnv(), timeoutMs: 60_000 },
+  );
+  if (output.code !== 0) return [];
+  return output.stdout
+    .split('\0')
+    .map((block) =>
+      block
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    )
+    .filter((files) => files.length > 0);
+}
+
 /** The Phase 1 context source for a checked-out PR: tree-sitter outlines and `git grep` callers. */
 export function gitContextSource(options: GitSourceOptions): ContextSource {
   return new FallbackSource({

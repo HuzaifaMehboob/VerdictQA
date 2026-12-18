@@ -6,7 +6,7 @@ import type { AskClaudeRequest, ProcessRunner } from '@qa/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { citedCode, planContextParts, splitLargeFile, touchedRanges } from '../src/context';
 import { parseDiff } from '../src/diff';
-import { gitCodeSearch, gitRepoReader } from '../src/git-source';
+import { gitCodeSearch, gitHistory, gitRepoReader } from '../src/git-source';
 import { reviewDiff } from '../src/review';
 
 const DIFF = [
@@ -192,6 +192,24 @@ describe('reviewDiff with the context pack', () => {
     expect(ask.mock.calls[0]![0].prompt).not.toContain('Repository map');
   });
 
+  it('adds co-change hints from the history to the system prompt', async () => {
+    const commits = Array.from({ length: 4 }, () => ['src/pricing.ts', 'src/pricing.test.ts']);
+    const ask = vi.fn(async (_request: AskClaudeRequest) =>
+      JSON.stringify({ summary: 's', confidence: 5, findings: [] }),
+    );
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      context: { ...options(), history: async () => commits },
+    });
+    expect(ask.mock.calls[0]![0].system).toContain(
+      '- src/pricing.test.ts changed with src/pricing.ts in 4 of its last 4 commits, but is not in this PR',
+    );
+  });
+
   it('still reviews when the pack cannot read the code, and logs why', async () => {
     const broken = { ...fakeSource(), outline: () => Promise.reject(new Error('down')) };
     const ask = vi.fn(async () => JSON.stringify({ summary: 's', confidence: 5, findings: [] }));
@@ -212,6 +230,27 @@ describe('reviewDiff with the context pack', () => {
 });
 
 describe('git adapters', () => {
+  it('reads the files each recent commit changed', async () => {
+    const run = vi.fn<ProcessRunner>(async () => ({
+      code: 0,
+      stdout: '\0\n\na.ts\nb.ts\n\0\n\nc.ts\n',
+      stderr: '',
+    }));
+    const commits = await gitHistory({ repoDir: '/r', baseSha: 'b', commits: 50, run });
+    expect(commits).toEqual([['a.ts', 'b.ts'], ['c.ts']]);
+    expect(run.mock.calls[0]![1]).toEqual([
+      'log',
+      '--no-renames',
+      '--name-only',
+      '--format=%x00',
+      '-n',
+      '50',
+      'b',
+    ]);
+    const failed = vi.fn<ProcessRunner>(async () => ({ code: 128, stdout: '', stderr: 'shallow' }));
+    expect(await gitHistory({ repoDir: '/r', baseSha: 'b', commits: 5, run: failed })).toEqual([]);
+  });
+
   it('searches with git grep and parses path:line, skipping excluded files', async () => {
     const run = vi.fn<ProcessRunner>(async () => ({
       code: 0,

@@ -199,6 +199,7 @@ export async function reviewDiff({
     suppressedKinds,
     withContext: Boolean(context),
     repoMap: planned.repoMap,
+    coChange: planned.coChange,
   });
   for (const [index, { files, context: packed }] of chunks.entries()) {
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
@@ -332,6 +333,8 @@ interface Plan {
   skipped: SkippedFile[];
   /** The repo map for the system prompt; empty without one. */
   repoMap?: string;
+  /** Co-change hints for the system prompt; empty without history. */
+  coChange?: string;
   report?: ContextReport;
 }
 
@@ -349,12 +352,16 @@ async function planWithContext(
   log: (line: string) => void,
 ): Promise<Plan> {
   try {
-    const { parts, repoMap, report } = await planContextParts(files, context, maxChunkChars);
+    const { parts, repoMap, coChange, report } = await planContextParts(
+      files,
+      context,
+      maxChunkChars,
+    );
     log(
       `context: ${report.changedSymbols} changed symbol(s), ${report.itemsKept} item(s) packed, ${report.itemsDropped} dropped, ${report.ms}ms`,
     );
     for (const warning of report.warnings) log(`context warning: ${warning}`);
-    return { parts, skipped: [], repoMap, report };
+    return { parts, skipped: [], repoMap, coChange, report };
   } catch (error) {
     log(
       `context pack failed, reviewing without it: ${error instanceof Error ? error.message : String(error)}`,

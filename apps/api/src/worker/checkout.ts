@@ -12,6 +12,11 @@ export interface CheckoutOptions {
   token: string;
   /** An empty folder to check the commit out into. */
   dir: string;
+  /**
+   * Commits of the base's history to fetch too, without file contents
+   * (`--filter=blob:none`), for co-change hints. Best effort: a failure is ignored.
+   */
+  historyDepth?: number;
   run?: ProcessRunner;
 }
 
@@ -42,6 +47,7 @@ export async function checkoutCommit({
   baseSha,
   token,
   dir,
+  historyDepth,
   run = runProcess,
 }: CheckoutOptions): Promise<void> {
   await mkdir(dir, { recursive: true });
@@ -57,4 +63,17 @@ export async function checkoutCommit({
   await git(['init', '-q'], 'init');
   await git(['fetch', '-q', '--depth', '1', `https://github.com/${repo}.git`, ...shas], 'fetch');
   await git(['checkout', '-q', sha], 'checkout');
+  if (baseSha && historyDepth && historyDepth > 1) {
+    const url = `https://github.com/${repo}.git`;
+    const args = [
+      'fetch',
+      '-q',
+      '--filter=blob:none',
+      '--depth',
+      String(historyDepth),
+      url,
+      baseSha,
+    ];
+    await git(args, 'history fetch').catch(() => {}); // history only adds hints
+  }
 }
