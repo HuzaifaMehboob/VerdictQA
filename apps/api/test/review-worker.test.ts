@@ -257,7 +257,7 @@ describe('reviewOnce', () => {
         expect.objectContaining({ sha: SHA }),
         '.verdictqa/rules.md',
       );
-      expect(claude.mock.calls[0]![0].prompt).toContain('- Every TODO is a P1.');
+      expect(claude.mock.calls[0]![0].system).toContain('- Every TODO is a P1.');
       const review = github.createReview.mock.calls[0]![1];
       expect(review.comments).toHaveLength(1);
     });
@@ -279,7 +279,7 @@ describe('reviewOnce', () => {
         ].join('\n'),
       );
       await reviewOnce(store, deps);
-      expect(claude.mock.calls[0]![0].prompt).toContain('- base rule');
+      expect(claude.mock.calls[0]![0].system).toContain('- base rule');
       expect(github.createReview.mock.calls[0]![1].body).toContain(
         'This PR changes the review rules; the rules from the base branch were used.',
       );
@@ -446,7 +446,7 @@ describe('reviewOnce', () => {
       github.getPullRequest.mockResolvedValue(pullWith(['verdictqa-review', 'verdictqa:high']));
       manyFindings('P2', 2);
       await reviewOnce(store, deps);
-      expect(claude.mock.calls[0]![0].prompt).toContain('as P2');
+      expect(claude.mock.calls[0]![0].system).toContain('as P2');
       expect(github.createReview.mock.calls[0]![1].comments).toHaveLength(2);
     });
 
@@ -642,7 +642,7 @@ describe('reviewOnce', () => {
       claude.mockClear();
       await reviewOnce(store, deps);
       expect(github.getReactions).toHaveBeenCalledWith(expect.anything(), 555);
-      expect(claude.mock.calls[0]![0].prompt).toContain('another kind: logic-error');
+      expect(claude.mock.calls[0]![0].system).toContain('another kind: logic-error');
       const review = github.createReview.mock.calls[1]![1];
       expect(review.comments.map((c: { line: number }) => c.line)).toEqual([12]);
       expect(review.body).toContain('turned off by team feedback: `logic-error`');
@@ -655,7 +655,7 @@ describe('reviewOnce', () => {
       store.add({ repo: REPO, pr: 9, installationId: 7, trigger: 'label' });
       claude.mockClear();
       await reviewOnce(store, deps);
-      expect(claude.mock.calls[0]![0].prompt).not.toContain('turned these kinds off');
+      expect(claude.mock.calls[0]![0].system).not.toContain('turned these kinds off');
     });
 
     it("says which of the ticket's criteria the diff touches", async () => {
