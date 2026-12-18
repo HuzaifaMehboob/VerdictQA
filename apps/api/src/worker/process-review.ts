@@ -127,9 +127,15 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   }
 
   const diff = deps.mask(await deps.github.getPullDiff(review));
-  const rules = await deps.github.readFile(target, RULES_FILE);
+  // Rules come from the base commit: a PR must not rewrite the rules it is reviewed under.
+  const rules = await deps.github.readFile({ ...target, sha: pull.baseSha }, RULES_FILE);
+  const parsed = parseDiff(diff);
+  // Checked before gating, because the gate drops `.verdictqa/` files.
+  const rulesChanged = parsed.some(
+    (file) => file.path === RULES_FILE || file.oldPath === RULES_FILE,
+  );
   // Gate the diff once: the same files set the level and decide what is new to review.
-  const gated = gateFiles(parseDiff(diff), settings.ignorePaths).files;
+  const gated = gateFiles(parsed, settings.ignorePaths).files;
   const { profile, info } = await resolveReviewLevel({
     review,
     pull,
@@ -202,6 +208,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       unchangedFiles: result.unchanged.length,
       sha: pull.headSha,
       level: info,
+      rulesChanged,
     });
     await running('Posting the review');
     const reviewUrl = await deps.github.createReview(target, {
@@ -244,7 +251,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   }
 }
 
-/** The team's review rules, read from the PR's head commit. */
+/** The team's review rules, read from the PR's base commit; changes in the PR apply after it merges. */
 export const RULES_FILE = '.verdictqa/rules.md';
 
 /**

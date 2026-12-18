@@ -62,7 +62,7 @@ export interface ReviewDiffOptions {
   strictness?: Strictness;
   /** The repo's own globs for files never to review. */
   ignorePaths?: string[];
-  /** The team's .verdictqa/rules.md, read from the checkout. */
+  /** The team's .verdictqa/rules.md, read from the PR's base commit. */
   rules?: string;
   /** The linked Jira ticket's criteria: the review says which ones the diff touches. */
   criteria?: { ticket: string; items: CriterionRef[] };
