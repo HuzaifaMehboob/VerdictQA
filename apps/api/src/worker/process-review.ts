@@ -23,11 +23,9 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
-  gitContextSource,
   reviewSection,
   scoreRisk,
   type CriterionRef,
-  type GitSourceOptions,
   type LevelInfo,
   type LevelProfile,
   type ReviewResult,
@@ -42,6 +40,7 @@ import {
   type PullRequestInfo,
 } from '../github/github-app';
 import { checkoutCommit, type CheckoutOptions } from './checkout';
+import { reviewContextSource, type ContextSourceInput, type GraphDeps } from './context-source';
 import { recordAddressed, syncReactions } from './review-feedback';
 
 export interface ReviewDeps {
@@ -57,8 +56,10 @@ export interface ReviewDeps {
   /** Injected for tests; default the real Claude Code call and git checkout. */
   claude?: (request: AskClaudeRequest) => Promise<ClaudeAnswer>;
   checkout?: (options: CheckoutOptions) => Promise<void>;
-  /** The context pack's code source for a checkout (only used when the level turns the pack on). */
-  contextSource?: (options: GitSourceOptions) => ContextSource;
+  /** The code graph: with it, the context pack reads callers from the index of the PR's base. */
+  graph?: GraphDeps;
+  /** The context pack's code source (only used when the level turns the pack on); injected for tests. */
+  contextSource?: (input: ContextSourceInput) => Promise<ContextSource>;
   /** Reads the PR's Jira ticket, so the review can say which criteria the diff touches. */
   getTicket?: (key: string) => Promise<Ticket>;
   log?: (line: string) => void;
@@ -196,7 +197,15 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       suppressedKinds,
       ...(profile.context.mode === 'pack' && {
         context: {
-          source: (deps.contextSource ?? gitContextSource)({ repoDir: dir, baseSha: pull.baseSha }),
+          source: await (deps.contextSource ?? reviewContextSource)({
+            repoDir: dir,
+            baseSha: pull.baseSha,
+            repo: review.repo,
+            installationId: review.installationId,
+            changedPaths: gated.map((file) => file.path),
+            ...(deps.graph && { graph: deps.graph }),
+            log: (line) => log(`review ${review.id}: ${line}`),
+          }),
           maxTokens: profile.context.maxTokens,
           callersPerSymbol: profile.context.callersPerSymbol,
           testsPerSymbol: profile.context.testsPerSymbol,

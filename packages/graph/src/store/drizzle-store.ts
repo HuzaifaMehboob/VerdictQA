@@ -192,6 +192,16 @@ export class DrizzleGraphStore implements GraphStore {
     return out;
   }
 
+  async findReferencesByName(repoId: number, name: string): Promise<ReferenceRecord[]> {
+    return this.db
+      .select()
+      .from(graphRefs)
+      .where(and(eq(graphRefs.repoId, repoId), eq(graphRefs.name, name)))
+      .orderBy(graphRefs.path, graphRefs.startLine)
+      .all()
+      .map(toReference);
+  }
+
   async findImporters(repoId: number, path: string): Promise<ImportEdge[]> {
     return this.db
       .select()

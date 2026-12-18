@@ -19,6 +19,12 @@ import { typescriptAdapter } from './languages/typescript/adapter.js';
 import { getParser } from './parser-pool.js';
 
 const ADAPTERS: TreeSitterLanguageAdapter[] = [typescriptAdapter, javascriptAdapter];
+
+/** File extensions the tree-sitter indexer reads. */
+export const INDEXED_EXTENSIONS: readonly string[] = ADAPTERS.flatMap((a) => a.extensions);
+
+/** True when the tree-sitter indexer can read this file. */
+export const isIndexable = (path: string) => INDEXED_EXTENSIONS.includes(posix.extname(path));
 const FUNCTION_VALUES = new Set(['arrow_function', 'function_expression', 'generator_function']);
 const ENCLOSING_KINDS = new Set<SymbolKind>(['class', 'function', 'method', 'component']);
 const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/;

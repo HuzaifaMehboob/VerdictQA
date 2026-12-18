@@ -8,8 +8,10 @@ import {
   RepoSettingsStore,
   ReviewStore,
   RunStore,
+  upsertRepo,
   type Db,
 } from '@qa/db';
+import { DrizzleGraphStore } from '@qa/graph';
 import { getTicket, loadDotEnv, ticketsFileSource, vercelBypassHeaders } from '@qa/engine';
 import { loadConfig, repoSettingsSchema, secretMasker } from '@qa/shared';
 import { parseWorkerEnv } from './env';
@@ -73,6 +75,10 @@ try {
     root,
     mask,
     getTicket: getTicketFn,
+    graph: {
+      store: new DrizzleGraphStore(db),
+      repoId: (repo, installationId) => upsertRepo(db, repo, installationId),
+    },
     log,
   };
   deps = {
