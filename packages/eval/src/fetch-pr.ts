@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { childEnv, runProcess, type ProcessRunner } from '@qa/engine';
 import type { Entry } from './dataset';
@@ -19,12 +20,37 @@ const GONE =
 const ghEnv = () =>
   childEnv((name) => /^(GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_CONFIG_DIR)$/.test(name));
 
-/** A public repo needs no token; never prompt for one. */
-const gitEnv = () => ({ ...childEnv(() => false), GIT_TERMINAL_PROMPT: '0' });
+/**
+ * git never prompts. With a token, GitHub requests carry it in an auth header set
+ * through `GIT_CONFIG_*` variables: never in a URL, an argument or a git config file.
+ */
+export function gitEnv(token?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...childEnv(() => false), GIT_TERMINAL_PROMPT: '0' };
+  if (!token) return env;
+  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return {
+    ...env,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+  };
+}
+
+/** The token `gh` is logged in with, for private repos; none when `gh` has no login. */
+export async function githubToken(run: ProcessRunner = runProcess): Promise<string | undefined> {
+  const output = await run('gh', ['auth', 'token'], {
+    cwd: tmpdir(),
+    env: ghEnv(),
+    timeoutMs: 30_000,
+  });
+  const token = output.stdout.trim();
+  return output.code === 0 && token ? token : undefined;
+}
 
 /**
- * The PR's diff between its fixed SHAs (cached in `<workDir>/<id>.diff`) and
+ * The PR's diff between its fixed SHAs (cached in `<workDir>/<id>-<head>.diff`) and
  * its head checked out in `<workDir>/<id>/`. Fixed SHAs mean the input never changes.
+ * Private repos (such as this repo's smoke entries) use `gh`'s login.
  */
 export async function fetchPr(
   entry: Entry,
@@ -34,12 +60,12 @@ export async function fetchPr(
   await mkdir(workDir, { recursive: true });
   const diff = await fetchDiff(entry, workDir, run);
   const dir = path.join(workDir, entry.id);
-  await checkout(entry, dir, run);
+  await checkout(entry, dir, run, await githubToken(run));
   return { diff, dir };
 }
 
 async function fetchDiff(entry: Entry, workDir: string, run: ProcessRunner): Promise<string> {
-  const cached = path.join(workDir, `${entry.id}.diff`);
+  const cached = path.join(workDir, `${entry.id}-${entry.headSha.slice(0, 12)}.diff`);
   if (existsSync(cached)) return readFile(cached, 'utf8');
   const output = await run(
     'gh',
@@ -57,10 +83,16 @@ async function fetchDiff(entry: Entry, workDir: string, run: ProcessRunner): Pro
 }
 
 /** Reuses a checkout already at the head SHA; otherwise starts over in an empty folder. */
-async function checkout(entry: Entry, dir: string, run: ProcessRunner): Promise<void> {
+async function checkout(
+  entry: Entry,
+  dir: string,
+  run: ProcessRunner,
+  token?: string,
+): Promise<void> {
+  const env = gitEnv(token);
   const git = async (args: string[]) => {
-    const output = await run('git', args, { cwd: dir, env: gitEnv(), timeoutMs: 300_000 });
-    check(output, `git ${args[0]} for ${entry.id}`);
+    const output = await run('git', args, { cwd: dir, env, timeoutMs: 300_000 });
+    check(output, `git ${args[0]} for ${entry.id}`, token);
     return output.stdout.trim();
   };
   if (existsSync(path.join(dir, '.git'))) {
@@ -74,9 +106,14 @@ async function checkout(entry: Entry, dir: string, run: ProcessRunner): Promise<
   await git(['checkout', '-q', 'FETCH_HEAD']);
 }
 
-function check(output: { code: number | null; stderr: string }, what: string): void {
+function check(
+  output: { code: number | null; stderr: string },
+  what: string,
+  token?: string,
+): void {
   if (output.code === 0) return;
-  const detail = output.stderr.trim().slice(-300);
+  const stderr = token ? output.stderr.replaceAll(token, '***') : output.stderr;
+  const detail = stderr.trim().slice(-300);
   if (GONE.test(detail)) throw new PrUnavailableError(`${what}: ${detail}`);
   throw new Error(`${what} failed (exit ${output.code}): ${detail}`);
 }
