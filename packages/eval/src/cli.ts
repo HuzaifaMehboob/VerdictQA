@@ -14,7 +14,7 @@ const CACHE_DIR = fileURLToPath(new URL('../.cache', import.meta.url));
 const RESULTS_DIR = fileURLToPath(new URL('../results', import.meta.url));
 
 const USAGE = `Usage:
-  npm run eval -w @qa/eval -- run --flow review --level <low|medium|high> [--pilot] [--limit N] [--only id,id] [--yes]
+  npm run eval -w @qa/eval -- run --flow <review|review-pack> --level <low|medium|high> [--pilot] [--limit N] [--only id,id] [--yes]
   npm run eval -w @qa/eval -- score <results.json> [more.json ...] [--labels labels.csv]
   npm run eval -w @qa/eval -- compare <a.json> <b.json>`;
 
