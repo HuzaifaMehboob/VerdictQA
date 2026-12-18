@@ -30,7 +30,7 @@ import {
   withNotes,
   type StoredOverview,
 } from './overview';
-import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
+import { READ_ONLY_TOOLS, reviewPrompt, reviewSystem, type CriterionRef } from './prompt';
 import { openFindings, scoreConfidence, type OpenFinding, type StoredOpenFinding } from './score';
 import { verifyFindings } from './verify';
 
@@ -180,6 +180,14 @@ export async function reviewDiff({
   }
   const found: Finding[] = [];
   const coverage = new Map<string, CriterionCoverage>();
+  // The same for every part, so the CLI's cached system prompt covers it after the first part.
+  const system = reviewSystem({
+    parts: chunks.length,
+    rules,
+    strictness,
+    hasCriteria: Boolean(criteria?.items.length),
+    suppressedKinds,
+  });
   for (const [index, files] of chunks.entries()) {
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
     await step(`Reviewing part ${index + 1} of ${chunks.length}`);
@@ -187,17 +195,14 @@ export async function reviewDiff({
       ask,
       request: {
         model,
-        system: REVIEW_SYSTEM,
+        system,
         prompt: reviewPrompt({
           title,
           description,
           files,
           part: index + 1,
           parts: chunks.length,
-          rules,
-          strictness,
           criteria,
-          suppressedKinds,
         }),
         step: 'review',
         label,
