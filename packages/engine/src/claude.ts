@@ -63,6 +63,8 @@ export interface ClaudeAnswer {
   tokens: TokenUsage;
   /** Model turns inside the call (more than 1 when the reviewer uses tools). */
   turns?: number;
+  /** Repo-relative paths the call's `Read` tool opened, in call order (for the eval harness). */
+  reads?: string[];
 }
 
 /** Sends a prompt and returns the answer text. The engine's steps depend on this, not on the CLI. */
@@ -188,6 +190,7 @@ export async function askClaude(
   options.log?.(`claude ${label}${request.model} ${(durationMs / 1000).toFixed(1)}s${cost}`);
 
   const usage = parsed.usage;
+  const reads = readPaths(output.stdout, request.cwd ?? tmpdir());
   return {
     text: parsed.result,
     model: request.model,
@@ -200,12 +203,49 @@ export async function askClaude(
       cacheCreation: usage?.cache_creation_input_tokens ?? 0,
     },
     ...(parsed.num_turns !== undefined && { turns: parsed.num_turns }),
+    reads,
   };
 }
 
 /** Wraps {@link askClaude} as an {@link Ask}. */
 export function claudeAsk(options: AskClaudeOptions = {}): Ask {
   return async (request) => (await askClaude(request, options)).text;
+}
+
+const assistantSchema = z.object({
+  type: z.literal('assistant'),
+  message: z.object({ content: z.array(z.unknown()).default([]) }),
+});
+
+const readSchema = z.object({
+  type: z.literal('tool_use'),
+  name: z.literal('Read'),
+  input: z.object({ file_path: z.string() }),
+});
+
+/** The `Read` inputs of the `assistant` events, relative to `cwd`; paths outside it are dropped. */
+function readPaths(stdout: string, cwd: string): string[] {
+  const reads: string[] = [];
+  for (const line of stdout.split('\n')) {
+    let json: unknown;
+    try {
+      json = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const event = assistantSchema.safeParse(json);
+    if (!event.success) continue;
+    for (const block of event.data.message.content) {
+      const read = readSchema.safeParse(block);
+      if (!read.success || !path.isAbsolute(read.data.input.file_path)) continue;
+      const relative = path.relative(cwd, read.data.input.file_path);
+      const outside = relative === '..' || relative.startsWith(`..${path.sep}`);
+      if (relative && !outside && !path.isAbsolute(relative)) {
+        reads.push(relative.split(path.sep).join('/'));
+      }
+    }
+  }
+  return reads;
 }
 
 /** Finds the final `result` event among the stream-json lines. */
