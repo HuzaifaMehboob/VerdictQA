@@ -1,0 +1,101 @@
+# @qa/eval
+
+Measures the code review (`reviewDiff` from `@qa/review`) on PRs whose bugs are known:
+recall, precision from human labels, tokens, tool turns, files read by more than one call, and time.
+It makes real model calls through the local `claude` CLI (the subscription), so every run asks first.
+
+## The dataset: `dataset/prs.json`
+
+Each entry is one PR at fixed SHAs, with the bugs a later fix showed:
+
+```json
+{
+  "id": "owner-repo-123",
+  "repo": "owner/repo",
+  "pr": 123,
+  "title": "The PR's title",
+  "description": "The PR's description",
+  "baseSha": "<40-character SHA the PR was based on>",
+  "headSha": "<40-character SHA of the PR's head>",
+  "pilot": true,
+  "bugs": [
+    {
+      "path": "src/file.ts",
+      "start": 10,
+      "end": 12,
+      "note": "What was wrong",
+      "source": "https://github.com/owner/repo/commit/<fix sha>"
+    }
+  ]
+}
+```
+
+The two `example-*` entries are placeholders: replace them when curating.
+
+### How to curate
+
+- **Scored entries** (target 50): public repos that are TypeScript, MIT or Apache licensed and
+  actively maintained. Find follow-up commits whose subject says `fix` or `revert` and names the
+  PR (`#123`), for example with `gh search commits`.
+- **A bug** is the PR-head lines that the fix commit changed: `path`, `start` and `end` are line
+  numbers in the file at `headSha`. `source` is the fix commit's URL.
+- **Pilot:** mark the first 10 scored entries `"pilot": true`. Run them first to check the harness
+  and the scoring before the full set.
+- **Smoke set:** this repo's own test PRs #16 and #18, marked `"smoke": true`. They are always run
+  and reported, but never counted in recall, precision or any total: they were made to test
+  VerdictQA, so scoring them would flatter it. Their bugs come from their posted reviews,
+  confirmed by reading the code.
+
+Show the list to the maintainer before the baseline: it decides what the baseline measures.
+
+## Running
+
+Needs `gh` logged in (for the diff) and `git` (a shallow fetch of the head and base commits). Private
+repos, such as this repo's smoke entries, use `gh`'s token: git gets it in an auth header through
+`GIT_CONFIG_*` environment variables, never in a URL, an argument or a config file. Downloads are cached in `.cache/` (git-ignored). Model names come from
+`qa.config.yaml` (`models`), picked by the level's profile.
+
+```sh
+# Prints the call ceiling (entries × the level's maxCalls) and stops.
+npm run eval -w @qa/eval -- run --flow review --level medium --pilot
+# Starts it.
+npm run eval -w @qa/eval -- run --flow review --level medium --pilot --yes
+```
+
+- `--flow review` is today's review; `--flow review-pack` adds the Phase 1 context pack (changed
+  signatures, callers, types and tests in the prompt). Compare the two with `compare`; each entry
+  of a `review-pack` run also records the pack's report (`context`).
+- `--pilot` runs only the pilot entries; `--limit N` the first N scored entries. Smoke entries
+  are always added.
+- `--only id,id` runs exactly those entries: use it to split the full set into batches and spread
+  them over time, so a run does not hit the subscription's usage limits.
+
+Each run writes `results/<date>-<flow>-<level>.json` (`-2`, `-3` for later batches on the same
+day) with every entry's result, the score, the code's git SHA and the model names, plus a `.md`
+table and a `.labels.csv`.
+
+A PR that can no longer be fetched is recorded as `unavailable` and left out of the totals. A
+review that fails is recorded as `failed`: its bugs count as missed and its tokens as spent.
+
+## Scoring and labelling
+
+```sh
+npm run eval -w @qa/eval -- score results/a.json results/b.json --labels results/a.labels.csv
+```
+
+- Several results files are merged by entry id (a later file wins) and saved as a `-merged` run.
+- A bug counts as found when a verified finding is on its file within 5 lines of its range.
+- **Precision** comes only from labels. Open the `.labels.csv` (a fixed random pick of up to 30
+  verified findings, the same on every run) and fill `valid` with `yes` or `no` after checking
+  each finding against the code. Rows left empty are not counted.
+
+## Noise
+
+Model output varies between runs. Run the baseline twice on the pilot entries and compare:
+
+```sh
+npm run eval -w @qa/eval -- compare results/run-1.json results/run-2.json
+```
+
+It prints each metric's absolute difference. A later change has to beat that spread to count as
+real.

@@ -1,0 +1,25 @@
+{
+  "name": "@qa/eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Eval harness: measures the code review on PRs with known bugs",
+  "scripts": {
+    "eval": "tsx src/cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@qa/engine": "*",
+    "@qa/review": "*",
+    "@qa/shared": "*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
