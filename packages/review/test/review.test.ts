@@ -1,4 +1,4 @@
-import type { AskClaudeRequest } from '@qa/engine';
+import { MaxTurnsError, type AskClaudeRequest } from '@qa/engine';
 import { describe, expect, it, vi } from 'vitest';
 import {
   chunkFiles,
@@ -14,6 +14,7 @@ import {
   parseReviewAnswer,
   placeFindings,
   prioritizeFiles,
+  READ_ONLY_TOOLS,
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
@@ -573,6 +574,28 @@ describe('reviewDiff', () => {
     expect(ask.mock.calls[0]![0].prompt).not.toContain('### src/new.js');
     expect(again.inline).toEqual([]);
     expect(again.repeated).toBe(1);
+  });
+
+  it('gives reviewer and verifier the turn limit, and retries a part once without tools', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockRejectedValueOnce(new MaxTurnsError('out of turns'))
+      .mockResolvedValueOnce(answer([finding()]))
+      .mockResolvedValueOnce(verdicts(true));
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      maxCalls: 2,
+      maxTurns: 8,
+    });
+    const [first, retry, verify] = ask.mock.calls.map(([request]) => request);
+    expect(first).toMatchObject({ tools: READ_ONLY_TOOLS, maxTurns: 8 });
+    expect(retry!.tools).toBeUndefined();
+    expect(verify).toMatchObject({ label: 'verify', tools: READ_ONLY_TOOLS, maxTurns: 8 });
   });
 
   it('stays within the call budget, keeping one call for the verifier', async () => {

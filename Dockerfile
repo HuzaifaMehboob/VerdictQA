@@ -22,6 +22,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/context/package.json packages/context/
 COPY packages/graph/package.json packages/graph/
 COPY packages/engine/package.json packages/engine/
+COPY packages/eval/package.json packages/eval/
 COPY packages/review/package.json packages/review/
 COPY packages/shared/package.json packages/shared/
 # Retries and a cache kept between builds: a flaky connection doesn't restart every download.
