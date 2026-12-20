@@ -9,6 +9,7 @@ export {
   ClaudeError,
   DEFAULT_SYSTEM_PROMPT,
   MaxTurnsError,
+  mcpArgs,
   userMessage,
 } from './claude';
 export type {
@@ -16,6 +17,7 @@ export type {
   AskClaudeOptions,
   AskClaudeRequest,
   ClaudeAnswer,
+  McpServerConfig,
   TokenUsage,
   UsageStep,
 } from './claude';

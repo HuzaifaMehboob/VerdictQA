@@ -46,6 +46,11 @@ export interface AskClaudeRequest {
   cwd?: string;
   /** Most model turns a call with tools may take; it fails with {@link MaxTurnsError} past it. */
   maxTurns?: number;
+  /**
+   * MCP servers for this call only (with tools): every tool they offer is allowed.
+   * With `--strict-mcp-config`, no other MCP server is loaded.
+   */
+  mcpServers?: Record<string, McpServerConfig>;
 }
 
 export interface TokenUsage {
@@ -79,6 +84,25 @@ export interface AskClaudeOptions {
   command?: string;
   timeoutMs?: number;
   log?: (line: string) => void;
+}
+
+/** A stdio MCP server, as in an `.mcp.json` entry. */
+export interface McpServerConfig {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+/** `--mcp-config` (inline JSON) and the allowed tools for the given servers; nothing without servers. */
+export function mcpArgs(servers?: Record<string, McpServerConfig>): string[] {
+  const names = Object.keys(servers ?? {});
+  if (names.length === 0) return [];
+  return [
+    '--mcp-config',
+    JSON.stringify({ mcpServers: servers }),
+    '--allowedTools',
+    names.map((name) => `mcp__${name}__*`).join(','),
+  ];
 }
 
 export class ClaudeError extends Error {
@@ -171,12 +195,16 @@ export async function askClaude(
 ): Promise<ClaudeAnswer> {
   const run = options.run ?? runProcess;
   const command = options.command ?? process.env.QA_CLAUDE_BIN ?? 'claude';
-  const args = claudeArgs(
-    request.model,
-    request.system ?? DEFAULT_SYSTEM_PROMPT,
-    request.tools,
-    request.maxTurns,
-  );
+  const args = [
+    ...claudeArgs(
+      request.model,
+      request.system ?? DEFAULT_SYSTEM_PROMPT,
+      request.tools,
+      request.maxTurns,
+    ),
+    // MCP servers only for calls that may use tools.
+    ...(request.tools?.length ? mcpArgs(request.mcpServers) : []),
+  ];
   const label = request.label ? `${request.label} ` : '';
   const input = await userMessage(request.prompt, request.images);
 

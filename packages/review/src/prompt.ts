@@ -57,6 +57,8 @@ export interface ReviewInstructionsInput {
   repoMap?: string;
   /** Files that usually change with the PR's files but are missing from it (git history). */
   coChange?: string;
+  /** The reviewer has the code graph's MCP tools. */
+  graphTools?: boolean;
 }
 
 /** One part's material: the PR text, the ticket's criteria and this part's diff. */
@@ -81,6 +83,7 @@ export function reviewSystem({
   withContext = false,
   repoMap,
   coChange,
+  graphTools = false,
 }: ReviewInstructionsInput): string {
   const evidenceField = withContext
     ? `, "evidence": [{"path": "<file>", "start": <first line>, "end": <last line>}]`
@@ -102,6 +105,8 @@ export function reviewSystem({
       `The team turned these kinds off for this repository; report them only as P0, and do not report a smaller problem of these kinds under another kind: ${suppressedKinds.join(', ')}.`,
     withContext &&
       'Code context (changed signatures, callers, types, tests) comes with the diff; read more of the repository only when it is not enough. In each finding, "evidence" lists up to 5 line ranges you relied on, from the context headers or files you read.',
+    graphTools &&
+      'For symbols, use the code graph tools (mcp__verdictqa-index__get_definition, find_references, get_tests, get_file_outline, get_base_version) before Grep: they know imports and enclosing functions.',
   ].filter(Boolean);
 
   return `${REVIEW_SYSTEM}

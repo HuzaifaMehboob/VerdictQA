@@ -7,6 +7,7 @@ import {
   type RepoReader,
 } from '@qa/context';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IndexQueries } from '../../src/context/index-queries.js';
 import { IndexSource } from '../../src/context/index-source.js';
 import { indexCommit } from '../../src/index-commit.js';
 import { DrizzleGraphStore } from '../../src/store/drizzle-store.js';
@@ -153,5 +154,40 @@ describe('IndexSource', () => {
     const symbol = { ...(await changed()), name: 'nothingUsesThis' };
     await source.references(symbol, 2);
     expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe('IndexQueries', () => {
+  let queries: IndexQueries;
+
+  beforeEach(async () => {
+    const { store, repoId } = await setup();
+    const fallback = new FallbackSource({ reader, search: noSearch, indexer });
+    const changedPaths = new Set(['src/pricing.ts']);
+    const source = new IndexSource({ store, repoId, reader, head: fallback, changedPaths });
+    queries = new IndexQueries({ store, repoId, source, changedPaths });
+  });
+
+  it('defines a changed symbol from its head version and an unchanged one from the index', async () => {
+    const [pricing] = await queries.definition('totalPrice', 'src/pricing.ts');
+    expect(pricing!.text).toContain('tax: number');
+    const [cart] = await queries.definition('checkout');
+    expect(cart).toMatchObject({ path: 'src/cart.ts', range: { start: 3, end: 6 } });
+  });
+
+  it('answers references, tests, outlines and the base version', async () => {
+    expect((await queries.references('totalPrice', 'src/pricing.ts')).map((s) => s.path)).toEqual([
+      'src/cart.ts',
+    ]);
+    expect((await queries.tests('totalPrice', 'src/pricing.ts')).map((s) => s.path)).toEqual([
+      'test/pricing.test.ts',
+    ]);
+    expect(await queries.outline('src/pricing.ts')).toEqual([
+      'function totalPrice (lines 1-3): function totalPrice(items: number[], tax: number): number',
+    ]);
+    expect((await queries.base('src/pricing.ts', 1, 1))?.text).toBe(
+      'export function totalPrice(items: number[]): number {',
+    );
+    expect(await queries.references('nothingNamedThis')).toEqual([]);
   });
 });

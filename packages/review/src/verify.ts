@@ -1,4 +1,10 @@
-import { askValidated, extractJson, schemaProblems, type Ask } from '@qa/engine';
+import {
+  askValidated,
+  extractJson,
+  schemaProblems,
+  type Ask,
+  type McpServerConfig,
+} from '@qa/engine';
 import { z } from 'zod';
 import type { DiffFile } from './diff';
 import type { Finding } from './findings';
@@ -84,6 +90,8 @@ export interface VerifyOptions {
   suppressedKinds?: string[];
   /** Per finding, the code its evidence points to (context pack): checked before searching again. */
   cited?: string[];
+  /** MCP servers the verifier may call (the code graph's tools). */
+  mcpServers?: Record<string, McpServerConfig>;
 }
 
 export interface Verified {
@@ -102,6 +110,7 @@ export async function verifyFindings({
   rules,
   suppressedKinds = [],
   cited = [],
+  mcpServers,
 }: VerifyOptions): Promise<Verified> {
   if (findings.length === 0) return { confirmed: [], rejected: [] };
   const { verdicts } = await askValidated({
@@ -115,6 +124,7 @@ export async function verifyFindings({
       tools: READ_ONLY_TOOLS,
       cwd: repoDir,
       ...(maxTurns && { maxTurns }),
+      ...(mcpServers && { mcpServers }),
     },
     validate: parseVerdicts,
     Invalid: VerifyAnswerError,

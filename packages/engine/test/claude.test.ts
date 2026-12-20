@@ -7,6 +7,7 @@ import {
   ClaudeError,
   DEFAULT_SYSTEM_PROMPT,
   MaxTurnsError,
+  mcpArgs,
   userMessage,
 } from '../src/claude';
 import type { ProcessRunner } from '../src/process';
@@ -222,5 +223,29 @@ describe('turn limit', () => {
     );
     await expect(failed).rejects.toBeInstanceOf(MaxTurnsError);
     await expect(failed).rejects.toBeInstanceOf(ClaudeError);
+  });
+});
+
+describe('MCP servers per call', () => {
+  const servers = { 'verdictqa-index': { command: 'node', args: ['server.js'], env: { X: '1' } } };
+
+  it('adds an inline --mcp-config and allows the servers tools, only for calls with tools', async () => {
+    const run = fakeRunner(success('{}'));
+    await askClaude(
+      { model: 'm', prompt: 'p', tools: ['Read'], cwd: tmpdir(), mcpServers: servers },
+      { run },
+    );
+    await askClaude({ model: 'm', prompt: 'p', mcpServers: servers }, { run });
+    const [withTools, without] = run.mock.calls.map(([, args]) => args);
+    const at = withTools!.indexOf('--mcp-config');
+    expect(JSON.parse(withTools![at + 1]!)).toEqual({ mcpServers: servers });
+    expect(withTools).toContain('mcp__verdictqa-index__*');
+    expect(withTools).toContain('--strict-mcp-config');
+    expect(without).not.toContain('--mcp-config');
+  });
+
+  it('adds nothing without servers', () => {
+    expect(mcpArgs()).toEqual([]);
+    expect(mcpArgs({})).toEqual([]);
   });
 });

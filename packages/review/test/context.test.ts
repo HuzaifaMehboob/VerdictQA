@@ -210,6 +210,37 @@ describe('reviewDiff with the context pack', () => {
     );
   });
 
+  it('gives reviewer and verifier the graph MCP servers and tells the reviewer about the tools', async () => {
+    const mcpServers = { 'verdictqa-index': { command: 'node', args: ['x.js'] } };
+    const reply = JSON.stringify({
+      summary: 's',
+      confidence: 3,
+      findings: [
+        { path: 'src/pricing.ts', line: 1, severity: 'P1', kind: 'other', title: 't', body: 'b' },
+      ],
+    });
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockResolvedValueOnce(reply)
+      .mockResolvedValueOnce(
+        JSON.stringify({ verdicts: [{ index: 0, confirmed: true, reason: 'ok' }] }),
+      );
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      maxCalls: 2,
+      context: { ...options(), mcpServers },
+    });
+    const [review, verify] = ask.mock.calls.map(([request]) => request);
+    expect(review!.mcpServers).toEqual(mcpServers);
+    expect(verify!.mcpServers).toEqual(mcpServers);
+    expect(review!.system).toContain('mcp__verdictqa-index__get_definition');
+  });
+
   it('still reviews when the pack cannot read the code, and logs why', async () => {
     const broken = { ...fakeSource(), outline: () => Promise.reject(new Error('down')) };
     const ask = vi.fn(async () => JSON.stringify({ summary: 's', confidence: 5, findings: [] }));
