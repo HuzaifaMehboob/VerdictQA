@@ -30,7 +30,27 @@ Each entry is one PR at fixed SHAs, with the bugs a later fix showed:
 }
 ```
 
-The two `example-*` entries are placeholders: replace them when curating.
+### Current contents: Greptile's public benchmark
+
+The scored entries are the PRs from Greptile's AI code review benchmark
+(<https://www.greptile.com/benchmarks>): one known bug each, in five public repos that Greptile
+copied for the test (Sentry in Python, Cal.com in TypeScript, Grafana in Go, Keycloak in Java,
+Discourse in Ruby), under `ai-code-review-evaluation/<repo>-greptile`. Running the same PRs makes
+VerdictQA's catch rate comparable to the published numbers for Greptile, Cursor Bugbot, Copilot,
+CodeRabbit and Graphite.
+
+- **47 of the 50** are included. Left out until their location is confirmed by hand:
+  Sentry PR 3 (the `sample_rate` code is not in the PR's diff as fetched), Sentry PR 5 (the base
+  branch has moved, so the diff no longer matches the PR) and Grafana PR 8 (the published bug text
+  does not match the PR's diff).
+- Each bug's `path`, `start` and `end` were located from Greptile's description, inside the lines
+  the PR changed. Entries whose note ends in "(location approximate: check)" should be confirmed
+  against the PR before results are published.
+- `description` is empty: PR bodies were not fetched. Greptile's tools saw them, so add them before
+  comparing published numbers.
+- The 10 pilot entries are two per repo. The smoke entries are this repo's PRs #16 and #18.
+- Only Cal.com is TypeScript, the one language the context pack parses today, so compare the
+  `review` and `review-pack` flows mainly on the Cal.com entries.
 
 ### How to curate
 
