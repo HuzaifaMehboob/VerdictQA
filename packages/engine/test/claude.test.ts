@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { askClaude, ClaudeError, DEFAULT_SYSTEM_PROMPT, userMessage } from '../src/claude';
+import {
+  askClaude,
+  ClaudeError,
+  DEFAULT_SYSTEM_PROMPT,
+  MaxTurnsError,
+  userMessage,
+} from '../src/claude';
 import type { ProcessRunner } from '../src/process';
 
 /** What Claude Code prints with --output-format stream-json: one JSON event per line, `result` last. */
@@ -189,5 +195,32 @@ describe('userMessage', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('turn limit', () => {
+  it('passes --max-turns only to calls with tools', async () => {
+    const run = fakeRunner(success('{}'));
+    await askClaude(
+      { model: 'm', prompt: 'p', tools: ['Read'], cwd: tmpdir(), maxTurns: 16 },
+      { run },
+    );
+    await askClaude({ model: 'm', prompt: 'p', maxTurns: 16 }, { run });
+    const [withTools, without] = run.mock.calls.map(([, args]) => args);
+    expect(withTools!.join(' ')).toContain('--max-turns 16');
+    expect(without).not.toContain('--max-turns');
+  });
+
+  it('throws MaxTurnsError when the call runs out of turns', async () => {
+    const out = [
+      JSON.stringify({ type: 'system', subtype: 'init' }),
+      JSON.stringify({ type: 'result', subtype: 'error_max_turns', is_error: true }),
+    ].join('\n');
+    const failed = askClaude(
+      { model: 'm', prompt: 'p', tools: ['Read'], cwd: tmpdir(), maxTurns: 2 },
+      { run: fakeRunner(out) },
+    );
+    await expect(failed).rejects.toBeInstanceOf(MaxTurnsError);
+    await expect(failed).rejects.toBeInstanceOf(ClaudeError);
   });
 });
