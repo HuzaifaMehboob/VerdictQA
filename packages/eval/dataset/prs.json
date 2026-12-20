@@ -1,40 +1,880 @@
 [
   {
-    "id": "example-scored",
-    "repo": "example/example",
+    "id": "greptile-sentry-1",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
     "pr": 1,
-    "title": "Example entry: replace with a curated PR (see README)",
+    "title": "Enhanced Pagination Performance for High-Volume Audit Logs",
     "description": "",
-    "baseSha": "0000000000000000000000000000000000000000",
-    "headSha": "1111111111111111111111111111111111111111",
+    "baseSha": "74618671bff8114fcec8fe77c6260c9a2bc2864a",
+    "headSha": "8ab88145113dd23a930e23b9cbbcf8b30e4c0b17",
     "pilot": true,
     "bugs": [
       {
-        "path": "src/example.ts",
-        "start": 10,
-        "end": 12,
-        "note": "What the fix changed and why",
-        "source": "https://github.com/example/example/commit/2222222222222222222222222222222222222222"
+        "path": "src/sentry/api/endpoints/organization_auditlogs.py",
+        "start": 11,
+        "end": 11,
+        "note": "[High] Importing non-existent OptimizedCursorPaginator",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/1)"
       }
     ]
   },
   {
-    "id": "example-smoke",
-    "repo": "example/example",
-    "pr": 2,
-    "title": "Example smoke entry: replace with this repo's PR #16 or #18",
+    "id": "greptile-sentry-4",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 4,
+    "title": "GitHub OAuth Security Enhancement",
     "description": "",
-    "baseSha": "3333333333333333333333333333333333333333",
-    "headSha": "4444444444444444444444444444444444444444",
-    "smoke": true,
+    "baseSha": "ccd14e450fcefa5b286c06221775f50a49059f6d",
+    "headSha": "843d7c71926b03f0c5847a0740ac3f7fb3c5fbad",
+    "pilot": true,
     "bugs": [
       {
-        "path": "src/example.ts",
-        "start": 5,
-        "end": 5,
-        "note": "Bug from the posted review, confirmed by reading the code",
-        "source": "https://github.com/example/example/pull/2"
+        "path": "src/sentry/integrations/github/integration.py",
+        "start": 500,
+        "end": 504,
+        "note": "[Critical] Null reference if github_authenticated_user state is missing",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/4)"
       }
     ]
+  },
+  {
+    "id": "greptile-calcom-3",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 3,
+    "title": "feat: 2fa backup codes",
+    "description": "",
+    "baseSha": "efa6d464a38e60ceeeb88f40668c1c4ac4bfaf54",
+    "headSha": "a308075bc39b77ed7059b0cae9d443d669a7bf98",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "apps/web/pages/api/auth/two-factor/totp/disable.ts",
+        "start": 61,
+        "end": 66,
+        "note": "[Critical] Backup codes not invalidated after use",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/3)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-7",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 7,
+    "title": "Advanced date override handling and timezone compatibility improvements",
+    "description": "",
+    "baseSha": "c4fe69d8265ba632c10f3a90ea05e4a74ff14c85",
+    "headSha": "3ef328421f60cd096b7676ef7ee7c32b71593049",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "packages/trpc/server/routers/viewer/slots.ts",
+        "start": 142,
+        "end": 142,
+        "note": "[Medium] Incorrect end time calculation using slotStartTime instead of slotEndTime",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/7)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-2",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 2,
+    "title": "AuthZService: improve authz caching",
+    "description": "",
+    "baseSha": "e650fa7b2041c91fbb98ef3432b3969e13bbdac9",
+    "headSha": "d9dc93c4a6c88ef850dbe526cb3226ae99cafa20",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "pkg/services/authz/rbac/service.go",
+        "start": 154,
+        "end": 154,
+        "note": "[High] Cache entries without expiration causing permanent permission denials",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/2)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-9",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 9,
+    "title": "Advanced SQL Analytics Framework",
+    "description": "",
+    "baseSha": "cbe1e7d63f098e306058c0fbcab2f5c30602fa7d",
+    "headSha": "ea71201ddc66f06a3f16387e85a09c53514aaadd",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "pkg/expr/reader.go",
+        "start": 194,
+        "end": 200,
+        "note": "[Critical] enableSqlExpressions function always returns false, disabling SQL functionality",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/9)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-3",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 3,
+    "title": "Add AuthzClientCryptoProvider for authorization client cryptographic operations",
+    "description": "",
+    "baseSha": "10aca5552314d6e5c9226f3c6d0107861c38c693",
+    "headSha": "b95d12a968e8374a93ddcd56f47ab12eb4136ff4",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java",
+        "start": 63,
+        "end": 63,
+        "note": "[High] Returns wrong provider (default keystore instead of BouncyCastle)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/3)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-8",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 8,
+    "title": "Implement access token context encoding framework",
+    "description": "",
+    "baseSha": "b545339e2c924263a498653f348610de0c09059c",
+    "headSha": "c8738721df2cd2d16fe16adec571b4192354a771",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+        "start": 73,
+        "end": 73,
+        "note": "[Critical] Wrong parameter in null check (grantType vs. rawTokenId)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/8)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-3",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 3,
+    "title": "Add comprehensive email validation for blocked users",
+    "description": "",
+    "baseSha": "e25638dab0d4b98f99c8fe8976ccaae8f4fb9db3",
+    "headSha": "5f8a130277dbddc95d133cd2832be639baf89213",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "app/models/blocked_email.rb",
+        "start": 11,
+        "end": 16,
+        "note": "[Critical] BlockedEmail.should_block? modifies the database during a read",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/3)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-4",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 4,
+    "title": "Enhance embed URL handling and validation system",
+    "description": "",
+    "baseSha": "62db063e1e1abe691313ab42682a68f796d63769",
+    "headSha": "4f8aed295a29954023b2849c060ef4fb299d1b5d",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "app/models/topic_embed.rb",
+        "start": 48,
+        "end": 48,
+        "note": "[Critical] SSRF vulnerability using open(url) without validation",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/4)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-sentry-2",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 2,
+    "title": "Optimize spans buffer insertion with eviction during insert",
+    "description": "",
+    "baseSha": "28e3db2520d4ea28c57b08da57b83917ba7b2e15",
+    "headSha": "8ab88145113dd23a930e23b9cbbcf8b30e4c0b17",
+    "bugs": [
+      {
+        "path": "src/sentry/api/paginator.py",
+        "start": 877,
+        "end": 882,
+        "note": "[Critical] Negative offset cursor manipulation bypasses pagination boundaries",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/2)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-sentry-6",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 6,
+    "title": "Span Buffer Multiprocess Enhancement with Health Monitoring",
+    "description": "",
+    "baseSha": "c2c41b0db17dafbcf901412623e874b48ae37a6e",
+    "headSha": "9bf83b05423beff6dcc542f93e903c562e97469b",
+    "bugs": [
+      {
+        "path": "src/sentry/spans/consumers/process/flusher.py",
+        "start": 199,
+        "end": 199,
+        "note": "[Medium] Inconsistent metric tagging with 'shard' and 'shards'",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/6)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-sentry-7",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 7,
+    "title": "Implement cross-system issue synchronization",
+    "description": "",
+    "baseSha": "19c92a4345beecc750245775de2b3ab9f4f59473",
+    "headSha": "f9919d789416dd32549d7bb9e238d5df55d5265a",
+    "bugs": [
+      {
+        "path": "src/sentry/integrations/services/assignment_source.py",
+        "start": 18,
+        "end": 18,
+        "note": "[Medium] Shared mutable default in dataclass timestamp",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/7)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-sentry-8",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 8,
+    "title": "Reorganize incident creation / issue occurrence logic",
+    "description": "",
+    "baseSha": "5fc9f67c1bd6a50d6c6eb3270b1e6fb7938c5865",
+    "headSha": "c3b32a7babfcf62b91553388bcd9e9fbfd30a690",
+    "bugs": [
+      {
+        "path": "src/sentry/monitors/logic/incident_occurrence.py",
+        "start": 168,
+        "end": 168,
+        "note": "[High] Using stale config variable instead of updated one",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/8)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-sentry-9",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 9,
+    "title": "Add ability to use queues to manage parallelism",
+    "description": "",
+    "baseSha": "5c94383dd49b567fb086ad594b40af066f426858",
+    "headSha": "33f4fddf64465f75308957c4431e56fd0443eca3",
+    "bugs": [
+      {
+        "path": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+        "start": 132,
+        "end": 142,
+        "note": "[High] Invalid queue.ShutDown exception handling",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/9)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-sentry-10",
+    "repo": "ai-code-review-evaluation/sentry-greptile",
+    "pr": 10,
+    "title": "Add hook for producing occurrences from the stateful detector",
+    "description": "",
+    "baseSha": "7249010ca8fea2bbc9ae58e7352861c2d17c2ef2",
+    "headSha": "de60b7fb01a1df4ecca82cc842a8b5fb16d92794",
+    "bugs": [
+      {
+        "path": "src/sentry/workflow_engine/processors/detector.py",
+        "start": 168,
+        "end": 170,
+        "note": "[High] Incomplete implementation (only contains pass)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/sentry-greptile/pull/10)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-2",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 2,
+    "title": "Async import of the appStore packages",
+    "description": "",
+    "baseSha": "bff28e5d6fef42b4e7c036c688f0bad4410b42a2",
+    "headSha": "e043a5efd872362a3fc146ed0d9ce4393e316c1e",
+    "bugs": [
+      {
+        "path": "packages/trpc/server/routers/viewer/bookings.tsx",
+        "start": 553,
+        "end": 553,
+        "note": "[Low] Async callbacks in forEach create unhandled promise rejections (also in vital and wipemycalother reschedule.ts:125)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/2)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-4",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 4,
+    "title": "fix: handle collective multiple host on destinationCalendar",
+    "description": "",
+    "baseSha": "500bfb4d82c53c42e7f53250c6715f5fb474dc2b",
+    "headSha": "bd797c1ea00a61425735f2b9fd7ce212ebf8c8ab",
+    "bugs": [
+      {
+        "path": "packages/features/bookings/lib/handleNewBooking.ts",
+        "start": 1877,
+        "end": 1877,
+        "note": "[Medium] Null reference error if destinationCalendar array is empty",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/4)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-5",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 5,
+    "title": "feat: convert InsightsBookingService to use Prisma.sql raw queries",
+    "description": "",
+    "baseSha": "202d248ae45f8f2f01324b0d8eb5914e9154112f",
+    "headSha": "56ff75f07b92ba8ef499ff28a2f98c25f339fdae",
+    "bugs": [
+      {
+        "path": "packages/lib/server/service/insightsBooking.ts",
+        "start": 100,
+        "end": 121,
+        "note": "[Critical] Potential SQL injection risk in raw SQL query construction (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/5)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-6",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 6,
+    "title": "Comprehensive workflow reminder management for booking lifecycle events",
+    "description": "",
+    "baseSha": "235ec0e906a189ceb0843cfa7af585b1d46f699f",
+    "headSha": "2ebfcf448c7e4136ac1b8b9ef9b526a4424fd155",
+    "bugs": [
+      {
+        "path": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+        "start": 213,
+        "end": 223,
+        "note": "[High] Missing database cleanup when immediateDelete is true",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/6)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-8",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 8,
+    "title": "OAuth credential sync and app integration enhancements",
+    "description": "",
+    "baseSha": "bc89fe00ea84d20bedcec782f0701b9711dc8201",
+    "headSha": "824145b0e245661875240ed5c8745decd2293d1a",
+    "bugs": [
+      {
+        "path": "apps/web/pages/api/webhook/app-credential.ts",
+        "start": 24,
+        "end": 26,
+        "note": "[Critical] Timing attack vulnerability using direct string comparison",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/8)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-9",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 9,
+    "title": "SMS workflow reminder retry count tracking",
+    "description": "",
+    "baseSha": "917c7b0764f4c6bfdca95db2c5f73dbfdbe11757",
+    "headSha": "2dae0bfb8c72b51aa49260dc1f7f215a6290f3a6",
+    "bugs": [
+      {
+        "path": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+        "start": 31,
+        "end": 42,
+        "note": "[High] OR condition causes deletion of all workflow reminders",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/9)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-10",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 10,
+    "title": "Add guest management functionality to existing bookings",
+    "description": "",
+    "baseSha": "b004587262e8221083bafbe9a0c515e7becaa7b3",
+    "headSha": "baa9045af7711ea0b86390cb0bf0fdce5430228c",
+    "bugs": [
+      {
+        "path": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+        "start": 74,
+        "end": 77,
+        "note": "[High] Case sensitivity bypass in email blacklist",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/10)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-calcom-11",
+    "repo": "ai-code-review-evaluation/cal.com-greptile",
+    "pr": 11,
+    "title": "feat: add calendar cache status and actions (#22532)",
+    "description": "",
+    "baseSha": "3784421f025afc3a595fbb4e222916785cc6de0c",
+    "headSha": "cb7869234729f908648af6796ab4082b569daf39",
+    "bugs": [
+      {
+        "path": "packages/features/calendar-cache/calendar-cache.repository.ts",
+        "start": 180,
+        "end": 186,
+        "note": "[Low] Inaccurate cache status tracking due to unreliable updatedAt field",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/cal.com-greptile/pull/11)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-1",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 1,
+    "title": "Anonymous: Add configurable device limit",
+    "description": "",
+    "baseSha": "ed865831071a0c0a63c75ad0cfa6661107dabcaf",
+    "headSha": "3647ba7360b8d157e4a294a650a365b6aca070d8",
+    "bugs": [
+      {
+        "path": "pkg/services/anonymous/anonimpl/anonstore/database.go",
+        "start": 94,
+        "end": 110,
+        "note": "[High] Race condition in CreateOrUpdateDevice method (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/1)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-3",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 3,
+    "title": "Plugins: Chore: Renamed instrumentation middleware to metrics middleware",
+    "description": "",
+    "baseSha": "abd2c9c287630e8aebdec94714af3ce97f1fab11",
+    "headSha": "00393c2ac9103072bc2194118e455f9248a37816",
+    "bugs": [
+      {
+        "path": "pkg/services/pluginsintegration/clientmiddleware/contextual_logger_middleware.go",
+        "start": 40,
+        "end": 55,
+        "note": "[Critical] Undefined endpoint constants causing compilation errors",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/3)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-4",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 4,
+    "title": "Advanced Query Processing Architecture",
+    "description": "",
+    "baseSha": "dcb853d3099c08b74370fcc965342f035dd6d6cc",
+    "headSha": "3ba2457a7090b2b76f4b368c8a9db835d0bec66c",
+    "bugs": [
+      {
+        "path": "public/app/plugins/datasource/loki/querySplitting.ts",
+        "start": 299,
+        "end": 299,
+        "note": "[Critical] Double interpolation risk",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/4)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-5",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 5,
+    "title": "Notification Rule Processing Engine",
+    "description": "",
+    "baseSha": "acdb0e151c9a2abd6e691353de6cc515d316ee76",
+    "headSha": "3e6d620d2c1d1f6c10611fba8b0ee062d6fb2a68",
+    "bugs": [
+      {
+        "path": "public/app/features/alerting/unified/rule-list/GrafanaGroupLoader.tsx",
+        "start": 68,
+        "end": 75,
+        "note": "[Medium] Missing key prop causing React rendering issues",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/5)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-6",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 6,
+    "title": "Dual Storage Architecture",
+    "description": "",
+    "baseSha": "5e3a5b355ef7478d7be86923749e25aebef5226a",
+    "headSha": "67b74e1e8a7d26d24617b7313b90fa4649138318",
+    "bugs": [
+      {
+        "path": "pkg/apiserver/rest/dualwriter_mode3.go",
+        "start": 44,
+        "end": 48,
+        "note": "[Medium] Incorrect metrics recording methods causing misleading performance tracking",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/6)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-7",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 7,
+    "title": "Database Performance Optimizations",
+    "description": "",
+    "baseSha": "f84c8f685310cc41b52831c130e700a01b225b58",
+    "headSha": "81c45bfe449584dc7ff50e4fabd5d0c6568999b5",
+    "bugs": [
+      {
+        "path": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+        "start": 534,
+        "end": 554,
+        "note": "[Low] Incorrect error level logging",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/7)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-grafana-10",
+    "repo": "ai-code-review-evaluation/grafana-greptile",
+    "pr": 10,
+    "title": "Unified Storage Performance Optimizations",
+    "description": "",
+    "baseSha": "871af07203177ce59a24e742107119409274f48a",
+    "headSha": "d762a9643618a6ba7c43da27374bd9ffc80889ce",
+    "bugs": [
+      {
+        "path": "pkg/storage/unified/search/bleve.go",
+        "start": 137,
+        "end": 139,
+        "note": "[High] Race condition in cache locking",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/grafana-greptile/pull/10)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-1",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 1,
+    "title": "Fixing Re-authentication with passkeys",
+    "description": "",
+    "baseSha": "30f804af450dec523909a52f2a4b97302d27f5cc",
+    "headSha": "3214b188de808fdb0fff335556b686f1b0a63218",
+    "bugs": [
+      {
+        "path": "services/src/main/java/org/keycloak/authentication/authenticators/browser/UsernameForm.java",
+        "start": 47,
+        "end": 47,
+        "note": "[Medium] ConditionalPasskeysEnabled() called without UserModel parameter",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/1)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-2",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 2,
+    "title": "Add caching support for IdentityProviderStorageProvider .getForLogin operations",
+    "description": "",
+    "baseSha": "5ff9e9147dc08432b3ec7753906467c390b1e6ee",
+    "headSha": "3e597722a9164d145bc46aa1de5bd714fb6ba357",
+    "bugs": [
+      {
+        "path": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/idp/InfinispanIdentityProviderStorageProvider.java",
+        "start": 246,
+        "end": 246,
+        "note": "[Critical] Recursive caching call using session instead of delegate",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/2)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-4",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 4,
+    "title": "Add rolling-updates feature flag and compatibility framework",
+    "description": "",
+    "baseSha": "690b0e4bef15654ea9037b0a26b3337e548c6b48",
+    "headSha": "0f91e67b9025d978059b21b5c41283e5000a509c",
+    "bugs": [
+      {
+        "path": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/cli/command/UpdateCompatibilityCheck.java",
+        "start": 48,
+        "end": 48,
+        "note": "[Medium] Incorrect method call for exit codes (also UpdateCompatibilityMetadata.java:48)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/4)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-5",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 5,
+    "title": "Add Client resource type and scopes to authorization schema",
+    "description": "",
+    "baseSha": "baa6ebbeb8791017c01ce9fa63965f8dc584ddfe",
+    "headSha": "7e5540896bbbafc02234b6ea2b15215dc24cb972",
+    "bugs": [
+      {
+        "path": "services/src/main/java/org/keycloak/services/resources/admin/permissions/AdminPermissions.java",
+        "start": 75,
+        "end": 80,
+        "note": "[High] Inconsistent feature flag bug causing orphaned permissions (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/5)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-6",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 6,
+    "title": "Add Groups resource type and scopes to authorization schema",
+    "description": "",
+    "baseSha": "7a8d18122aea42278332120093d5cefce9748356",
+    "headSha": "679f44692dbc288bedc8f1535071c8467dbaf70c",
+    "bugs": [
+      {
+        "path": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+        "start": 65,
+        "end": 71,
+        "note": "[High] Incorrect permission check in canManage() method",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/6)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-7",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 7,
+    "title": "Add HTML sanitizer for translated message resources",
+    "description": "",
+    "baseSha": "21d53112849fe55f328f3de2f071989b8763de61",
+    "headSha": "5d77e7ea7d431aa0a6b65904457b7471bd050e81",
+    "bugs": [
+      {
+        "path": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+        "start": 99,
+        "end": 103,
+        "note": "[Low] Lithuanian translation files contain Italian text",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/7)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-9",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 9,
+    "title": "Implement recovery key support for user storage providers",
+    "description": "",
+    "baseSha": "a0852eaa2ed19408ecf8ad02652802d00529a085",
+    "headSha": "134437a5a7e31472763ffa2ac3cc91030e7ee389",
+    "bugs": [
+      {
+        "path": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+        "start": 238,
+        "end": 238,
+        "note": "[Medium] Unsafe raw List deserialization without type safety (also line 334)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/9)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-keycloak-10",
+    "repo": "ai-code-review-evaluation/keycloak-greptile",
+    "pr": 10,
+    "title": "Fix concurrent group access to prevent NullPointerException",
+    "description": "",
+    "baseSha": "e92b825a14800e42f42d5f22ee314e94cf7c4e27",
+    "headSha": "332c9b6e4a1288705f173a9b797742859384d1e0",
+    "bugs": [
+      {
+        "path": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+        "start": 273,
+        "end": 276,
+        "note": "[Critical] Missing null check causing NullPointerException (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/keycloak-greptile/pull/10)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-1",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 1,
+    "title": "FEATURE: automatically downsize large images",
+    "description": "",
+    "baseSha": "3f71fa15c93bb0b751bb92abae1b5dc9a21bd4ca",
+    "headSha": "ffbaf8c54269df2ce510de91245760fddce09896",
+    "bugs": [
+      {
+        "path": "app/models/optimized_image.rb",
+        "start": 149,
+        "end": 153,
+        "note": "[Medium] Method overwriting causing parameter mismatch",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/1)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-2",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 2,
+    "title": "FEATURE: per-topic unsubscribe option in emails",
+    "description": "",
+    "baseSha": "56abd247e1829cb6de82dfcc8ce04deb5f0d1e91",
+    "headSha": "6669a2d94d76eea3b99b8c476d12b1eb66726b07",
+    "bugs": [
+      {
+        "path": "app/controllers/topics_controller.rb",
+        "start": 105,
+        "end": 107,
+        "note": "[High] Nil reference on non-existent TopicUser",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/2)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-5",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 5,
+    "title": "Optimize header layout performance with flexbox mixins",
+    "description": "",
+    "baseSha": "98fa098e6fade3097a11fe7f99a98a4e6ffb4728",
+    "headSha": "5b229316ee4c661836ed1161139692a3e8527444",
+    "bugs": [
+      {
+        "path": "app/assets/stylesheets/common/base/header.scss",
+        "start": 14,
+        "end": 20,
+        "note": "[Low] Mixing float: left with flexbox causes layout issues (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/5)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-6",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 6,
+    "title": "UX: show complete URL path if website domain is same as instance domain",
+    "description": "",
+    "baseSha": "7a5fbae060bd0d3e29f3a4b5c6f2bfd8b2914dc7",
+    "headSha": "267d8be1f556ed59639ced396c885bb44586da19",
+    "bugs": [
+      {
+        "path": "app/serializers/user_serializer.rb",
+        "start": 149,
+        "end": 149,
+        "note": "[Medium] String mutation with the << operator",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/6)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-7",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 7,
+    "title": "scale-color $lightness must use $secondary for dark themes",
+    "description": "",
+    "baseSha": "7554b5e3c458dc79b591d5e874e79ab10cf30c2f",
+    "headSha": "d38c4d5f7443223c81529c22470293771baf9f38",
+    "bugs": [
+      {
+        "path": "app/assets/stylesheets/common/admin/admin_base.scss",
+        "start": 506,
+        "end": 506,
+        "note": "[Low] Inconsistent theme color lightness affects visibility (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/7)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-8",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 8,
+    "title": "FIX: proper handling of group memberships",
+    "description": "",
+    "baseSha": "4975fc28903a84418f546b2809370f19abf10e08",
+    "headSha": "060cda77729cb1c4a827560e09e89a7b22078ba9",
+    "bugs": [
+      {
+        "path": "app/assets/javascripts/admin/routes/admin_group_route.js",
+        "start": 13,
+        "end": 13,
+        "note": "[High] Race conditions in async member loading (location approximate: check)",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/8)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-9",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 9,
+    "title": "FEATURE: Localization fallbacks (server-side)",
+    "description": "",
+    "baseSha": "728845d008f06828630a632e5c7d67e11bf15deb",
+    "headSha": "ecfa17b5a79dfdc91e7a4d50b42ae78a35d0a293",
+    "bugs": [
+      {
+        "path": "lib/freedom_patches/translate_accelerator.rb",
+        "start": 63,
+        "end": 64,
+        "note": "[High] Thread-safety issue with lazy @loaded_locales",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/9)"
+      }
+    ]
+  },
+  {
+    "id": "greptile-discourse-10",
+    "repo": "ai-code-review-evaluation/discourse-greptile",
+    "pr": 10,
+    "title": "FEATURE: Can edit category/host relationships for embedding",
+    "description": "",
+    "baseSha": "913c3d6f636d02b3dd6c2c022ca1af2bec95d752",
+    "headSha": "d1c69189f3c90ecf56013a8da904da9bff9a8e19",
+    "bugs": [
+      {
+        "path": "app/models/embeddable_host.rb",
+        "start": 5,
+        "end": 8,
+        "note": "[Critical] NoMethodError in before_validation on EmbeddableHost",
+        "source": "https://www.greptile.com/benchmarks (https://github.com/ai-code-review-evaluation/discourse-greptile/pull/10)"
+      }
+    ]
+  },
+  {
+    "id": "smoke-verdictqa-16",
+    "repo": "HuzaifaMehboob/VerdictQA",
+    "pr": 16,
+    "title": "Review test: usage cap in tokens (do not merge)",
+    "description": "",
+    "baseSha": "59977563fdf622d70adc423e526b9479583e47c8",
+    "headSha": "6ce15e0670d9beb20693e60923622369cd9404f1",
+    "smoke": true,
+    "bugs": []
+  },
+  {
+    "id": "smoke-verdictqa-18",
+    "repo": "HuzaifaMehboob/VerdictQA",
+    "pr": 18,
+    "title": "Review test: noisy PR (do not merge)",
+    "description": "",
+    "baseSha": "166b294c65b65f2214e76dcffac09348b502502d",
+    "headSha": "8d4b945c93db69564facfd4351261002372d74d0",
+    "smoke": true,
+    "bugs": []
   }
 ]
