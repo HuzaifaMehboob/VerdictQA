@@ -31,6 +31,7 @@ describe('LEVEL_PROFILES', () => {
         strictness: 'low',
         maxInline: 3,
         maxCalls: 2,
+        maxTurns: 8,
         context: {
           mode: 'off',
           maxTokens: 20_000,
@@ -46,6 +47,7 @@ describe('LEVEL_PROFILES', () => {
         strictness: 'medium',
         maxInline: 10,
         maxCalls: 10,
+        maxTurns: 16,
         context: {
           mode: 'off',
           maxTokens: 40_000,
@@ -61,6 +63,7 @@ describe('LEVEL_PROFILES', () => {
         strictness: 'high',
         maxInline: 50,
         maxCalls: 25,
+        maxTurns: 30,
         context: {
           mode: 'off',
           maxTokens: 70_000,

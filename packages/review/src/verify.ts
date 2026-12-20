@@ -83,6 +83,8 @@ export interface VerifyOptions {
   findings: Finding[];
   files: DiffFile[];
   repoDir: string;
+  /** Most turns for the verifier call (see {@link reviewDiff}'s `maxTurns`). */
+  maxTurns?: number;
   rules?: string;
   /** Kinds the team turned off: a finding that is really one of them is rejected. */
   suppressedKinds?: string[];
@@ -104,6 +106,7 @@ export async function verifyFindings({
   findings,
   files,
   repoDir,
+  maxTurns,
   rules,
   suppressedKinds = [],
   cited = [],
@@ -120,6 +123,7 @@ export async function verifyFindings({
       label: 'verify',
       tools: READ_ONLY_TOOLS,
       cwd: repoDir,
+      ...(maxTurns && { maxTurns }),
       ...(mcpServers && { mcpServers }),
     },
     validate: parseVerdicts,

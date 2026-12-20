@@ -8,6 +8,7 @@ export {
   claudeAsk,
   ClaudeError,
   DEFAULT_SYSTEM_PROMPT,
+  MaxTurnsError,
   mcpArgs,
   userMessage,
 } from './claude';
@@ -47,6 +48,7 @@ export {
   writeTest,
 } from './plan';
 export { childEnv, runProcess } from './process';
+export { NO_TOOLS_NOTE, retryWithoutTools } from './turns';
 export type { ProcessResult, ProcessRunner } from './process';
 export { readErrorDetails, triageFailures } from './repair';
 export type { TriageOptions } from './repair';
