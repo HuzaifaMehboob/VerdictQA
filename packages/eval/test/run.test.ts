@@ -4,6 +4,7 @@ import type { AskClaudeRequest, ClaudeAnswer, ProcessRunner } from '@qa/engine';
 import { describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../src/dataset';
 import { fetchPr, PrUnavailableError, type FetchPr } from '../src/fetch-pr';
+import type { ContextSource } from '@qa/review';
 import { runEval } from '../src/run';
 
 const DIFF = [
@@ -103,6 +104,55 @@ describe('runEval', () => {
       ms: 5,
     });
     expect(ok.calls.map((call) => call.label)).toContain('verify');
+  });
+});
+
+describe('runEval with the review-pack flow', () => {
+  it('reviews with the context pack from the checkout and records its report', async () => {
+    const ask = vi.fn(async (request: AskClaudeRequest): Promise<ClaudeAnswer> => ({
+      text: answerFor(request),
+      model: request.model,
+      durationMs: 5,
+      tokens: { input: 1, output: 1, cacheRead: 0, cacheCreation: 0 },
+      turns: 1,
+      reads: [],
+    }));
+    const source: ContextSource = {
+      outline: async () => null,
+      references: async () => [],
+      tests: async () => [],
+      snippet: async () => null,
+    };
+    const contextSource = vi.fn(() => source);
+    const [result] = await runEval({
+      entries: [entry('ok')],
+      flow: 'review-pack',
+      level: 'medium',
+      models: { parse: 'haiku', repair: 'sonnet' },
+      fetchPr: async () => ({ diff: DIFF, dir: '/work/ok' }),
+      ask,
+      workDir: '/work',
+      log: () => {},
+      contextSource,
+    });
+    expect(contextSource).toHaveBeenCalledWith({ repoDir: '/work/ok', baseSha: 'a'.repeat(40) });
+    expect(result!.status).toBe('ok');
+    expect(result!.context).toMatchObject({ clusters: 1, warnings: [] });
+    expect(ask.mock.calls[0]![0].system).toContain('"evidence"');
+  });
+
+  it('rejects an unknown flow', async () => {
+    const run = runEval({
+      entries: [],
+      flow: 'nope',
+      level: 'low',
+      models: { parse: 'h', repair: 's' },
+      fetchPr: async () => ({ diff: '', dir: '' }),
+      ask: vi.fn(),
+      workDir: '/w',
+      log: () => {},
+    });
+    await expect(run).rejects.toThrow('Known: review, review-pack');
   });
 });
 

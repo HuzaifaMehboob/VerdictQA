@@ -102,8 +102,10 @@ async function checkout(
   }
   await mkdir(dir, { recursive: true });
   await git(['init', '-q']);
-  await git(['fetch', '-q', '--depth', '1', `https://github.com/${entry.repo}.git`, entry.headSha]);
-  await git(['checkout', '-q', 'FETCH_HEAD']);
+  // Base too, so the review-pack flow can read old versions with `git show`.
+  const url = `https://github.com/${entry.repo}.git`;
+  await git(['fetch', '-q', '--depth', '1', url, entry.headSha, entry.baseSha]);
+  await git(['checkout', '-q', entry.headSha]);
 }
 
 function check(

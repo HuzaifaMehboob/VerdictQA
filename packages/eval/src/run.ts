@@ -1,5 +1,14 @@
 import type { Ask, AskClaudeRequest, ClaudeAnswer, TokenUsage } from '@qa/engine';
-import { LEVEL_PROFILES, parseReviewAnswer, reviewDiff, type Finding } from '@qa/review';
+import {
+  gitContextSource,
+  LEVEL_PROFILES,
+  parseReviewAnswer,
+  reviewDiff,
+  type ContextSource,
+  type Finding,
+  type GitSourceOptions,
+  type ReviewResult,
+} from '@qa/review';
 import type { Entry } from './dataset';
 import { PrUnavailableError, type FetchPr } from './fetch-pr';
 
@@ -8,8 +17,8 @@ export type MeteredAsk = (request: AskClaudeRequest) => Promise<ClaudeAnswer>;
 
 export type EvalLevel = keyof typeof LEVEL_PROFILES;
 
-/** The flows the harness can measure. Phase 1 adds the context pack. */
-export const FLOWS = ['review'] as const;
+/** The flows the harness can measure: today's review, and the review with the Phase 1 context pack. */
+export const FLOWS = ['review', 'review-pack'] as const;
 
 export interface EvalFinding {
   path: string;
@@ -36,8 +45,8 @@ export interface EntryResult {
   calls: EvalCall[];
   /** Wall-clock time of the review, not of fetching the PR. */
   ms: number;
-  /** Empty until Phase 1 fills it with `ReviewResult.context`. */
-  context?: unknown;
+  /** What the context pack did (flow `review-pack` only). */
+  context?: ReviewResult['context'];
 }
 
 export interface RunEvalOptions {
@@ -50,6 +59,8 @@ export interface RunEvalOptions {
   ask: MeteredAsk;
   workDir: string;
   log: (line: string) => void;
+  /** The context pack's code source for a checkout; injected for tests. */
+  contextSource?: (options: GitSourceOptions) => ContextSource;
 }
 
 /** Reviews each entry in turn. A PR that cannot be fetched or reviewed is recorded, and the run goes on. */
@@ -113,6 +124,17 @@ async function runEntry(entry: Entry, options: RunEvalOptions): Promise<EntryRes
       maxCalls: profile.maxCalls,
       maxInline: profile.maxInline,
       strictness: profile.strictness,
+      ...(options.flow === 'review-pack' && {
+        context: {
+          source: (options.contextSource ?? gitContextSource)({
+            repoDir: fetched.dir,
+            baseSha: entry.baseSha,
+          }),
+          maxTokens: profile.context.maxTokens,
+          callersPerSymbol: profile.context.callersPerSymbol,
+          testsPerSymbol: profile.context.testsPerSymbol,
+        },
+      }),
       log: (line) => options.log(`  ${line}`),
     });
     const ms = Math.round(performance.now() - started);
@@ -123,7 +145,14 @@ async function runEntry(entry: Entry, options: RunEvalOptions): Promise<EntryRes
         .filter((finding) => !posted.some((kept) => same(kept, finding)))
         .map((finding) => toEval(finding, false)),
     ];
-    return { id: entry.id, status: 'ok', findings, calls, ms };
+    return {
+      id: entry.id,
+      status: 'ok',
+      findings,
+      calls,
+      ms,
+      ...(review.context && { context: review.context }),
+    };
   } catch (error) {
     const ms = Math.round(performance.now() - started);
     return { id: entry.id, status: 'failed', error: message(error), findings: [], calls, ms };

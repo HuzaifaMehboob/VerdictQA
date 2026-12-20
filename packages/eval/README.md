@@ -50,7 +50,7 @@ Show the list to the maintainer before the baseline: it decides what the baselin
 
 ## Running
 
-Needs `gh` logged in (for the diff) and `git` (a shallow fetch of the head commit). Private
+Needs `gh` logged in (for the diff) and `git` (a shallow fetch of the head and base commits). Private
 repos, such as this repo's smoke entries, use `gh`'s token: git gets it in an auth header through
 `GIT_CONFIG_*` environment variables, never in a URL, an argument or a config file. Downloads are cached in `.cache/` (git-ignored). Model names come from
 `qa.config.yaml` (`models`), picked by the level's profile.
@@ -62,6 +62,9 @@ npm run eval -w @qa/eval -- run --flow review --level medium --pilot
 npm run eval -w @qa/eval -- run --flow review --level medium --pilot --yes
 ```
 
+- `--flow review` is today's review; `--flow review-pack` adds the Phase 1 context pack (changed
+  signatures, callers, types and tests in the prompt). Compare the two with `compare`; each entry
+  of a `review-pack` run also records the pack's report (`context`).
 - `--pilot` runs only the pilot entries; `--limit N` the first N scored entries. Smoke entries
   are always added.
 - `--only id,id` runs exactly those entries: use it to split the full set into batches and spread
