@@ -46,7 +46,14 @@ export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
-export { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, RULES_LIMIT, rulesSection } from './prompt';
+export {
+  READ_ONLY_TOOLS,
+  REVIEW_SYSTEM,
+  reviewPrompt,
+  reviewSystem,
+  RULES_LIMIT,
+  rulesSection,
+} from './prompt';
 export type { CriterionRef } from './prompt';
 export { alreadyReviewed, DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
 export type { ReviewDiffOptions, ReviewResult } from './review';
