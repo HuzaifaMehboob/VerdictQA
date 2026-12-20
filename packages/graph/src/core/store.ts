@@ -8,6 +8,8 @@ export interface GraphStore {
     q: { name?: string; path?: string; id?: string },
   ): Promise<SymbolRecord[]>;
   findReferences(repoId: number, targetSymbolIds: string[]): Promise<ReferenceRecord[]>;
+  /** Every reference spelled `name`, in any file: callers are told apart by their imports. */
+  findReferencesByName(repoId: number, name: string): Promise<ReferenceRecord[]>;
   findImporters(repoId: number, path: string): Promise<ImportEdge[]>;
   routesFor(repoId: number, paths: string[]): Promise<RouteLink[]>;
   replaceRoutes(repoId: number, links: RouteLink[]): Promise<void>;

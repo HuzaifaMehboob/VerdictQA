@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import type { Indexer } from '../core/indexer.js';
 import type { SymbolRecord } from '../core/types.js';
 import type { CodeSearch, ContextSource, RepoReader } from './ports.js';
+import { snippetRange } from './snippet-range.js';
 import { isTestPath } from './test-paths.js';
 import type { ChangedSymbol, CodeSnippet, FileOutline, LineRange, Rev } from './types.js';
 
@@ -28,10 +29,6 @@ const GENERIC = new Set([
   'props',
   'config',
 ]);
-/** Most lines of a caller snippet; a longer enclosing function is cut around the call. */
-const MAX_SNIPPET = 60;
-/** Lines around a call when no enclosing function is known. */
-const AROUND = 8;
 
 export interface FallbackSourceOptions {
   reader: RepoReader;
@@ -154,18 +151,12 @@ export class FallbackSource implements ContextSource {
     return scored.sort((a, b) => a.score - b.score || a.order - b.order).map((s) => s.hit);
   }
 
-  /** The function around a line, cut to {@link MAX_SNIPPET} lines; ±{@link AROUND} lines without one. */
+  /** The function around a line (see {@link snippetRange}). */
   private async around(path: string, line: number): Promise<CodeSnippet | null> {
     const outline = await this.outline('head', path);
     const enclosing = innermost(outline?.symbols ?? [], line);
-    let range = enclosing
-      ? { start: enclosing.span.startLine, end: enclosing.span.endLine }
-      : { start: line - AROUND, end: line + AROUND };
-    if (range.end - range.start + 1 > MAX_SNIPPET) {
-      const start = Math.max(range.start, line - MAX_SNIPPET / 2);
-      range = { start, end: start + MAX_SNIPPET - 1 };
-    }
-    return this.snippet('head', path, range);
+    const span = enclosing && { start: enclosing.span.startLine, end: enclosing.span.endLine };
+    return this.snippet('head', path, snippetRange(line, span));
   }
 }
 

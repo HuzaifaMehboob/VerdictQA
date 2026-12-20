@@ -18,6 +18,7 @@ export { packContext } from './packer.js';
 export type { PackedContext } from './packer.js';
 export type { CodeSearch, ContextSource, RepoReader, SearchHit } from './ports.js';
 export { renderContext } from './render.js';
+export { AROUND_LINES, MAX_SNIPPET_LINES, snippetRange } from './snippet-range.js';
 export { isTestPath } from './test-paths.js';
 export { charsToTokens, estimateTokens } from './tokens.js';
 export type { TokenCounter } from './tokens.js';
