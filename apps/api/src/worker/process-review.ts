@@ -168,6 +168,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       await (deps.checkout ?? checkoutCommit)({
         repo: review.repo,
         sha: pull.headSha,
+        baseSha: pull.baseSha,
         token: await deps.github.installationToken(review.installationId),
         dir,
       });
@@ -182,6 +183,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       model: config.models[profile.model],
       verifyModel: config.models[profile.verifyModel],
       maxCalls: Math.min(profile.maxCalls, config.usage.maxPerRun, left),
+      maxTurns: profile.maxTurns,
       maxInline: profile.maxInline,
       strictness: profile.strictness,
       ignorePaths: settings.ignorePaths,

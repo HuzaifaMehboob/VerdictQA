@@ -6,7 +6,7 @@ import type { AskClaudeRequest, ClaudeAnswer, ProcessRunner } from '@qa/engine';
 import type { LoadedConfig } from '@qa/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubPort } from '../src/github/github-app';
-import { checkoutCommit } from '../src/worker/checkout';
+import { checkoutCommit, gitAuthEnv } from '../src/worker/checkout';
 import { announceQueued, reviewOnce, type ReviewDeps } from '../src/worker/process-review';
 import { testConfig } from './test-config';
 
@@ -116,7 +116,12 @@ describe('reviewOnce', () => {
     expect(await reviewOnce(store, deps)).toBe(true);
 
     expect(checkout).toHaveBeenCalledWith(
-      expect.objectContaining({ repo: REPO, sha: SHA, token: 'ghs_token' }),
+      expect.objectContaining({
+        repo: REPO,
+        sha: SHA,
+        token: 'ghs_token',
+        baseSha: expect.any(String),
+      }),
     );
     const request = claude.mock.calls[0]![0];
     expect(request).toMatchObject({
@@ -911,32 +916,55 @@ describe('reviewOnce', () => {
 });
 
 describe('checkoutCommit', () => {
-  it('fetches only the commit, with the token in a header, never in the URL', async () => {
+  const BASE = 'b'.repeat(40);
+  const header = `AUTHORIZATION: basic ${Buffer.from('x-access-token:ghs_secret').toString('base64')}`;
+
+  it('fetches head and base in one request, with the token only in the env', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
     const run = vi.fn<ProcessRunner>(async () => ({ code: 0, stdout: '', stderr: '' }));
-    await checkoutCommit({ repo: REPO, sha: SHA, token: 'ghs_secret', dir, run });
+    await checkoutCommit({ repo: REPO, sha: SHA, baseSha: BASE, token: 'ghs_secret', dir, run });
     const calls = run.mock.calls.map(([, args]) => args);
-    expect(calls[0]).toEqual(['init', '-q']);
-    const fetch = calls[1]!;
-    expect(fetch).toContain('https://github.com/acme/shop.git');
-    expect(fetch.slice(-4)).toEqual(['--depth', '1', 'https://github.com/acme/shop.git', SHA]);
-    expect(fetch.join(' ')).not.toContain('ghs_secret');
-    expect(fetch[1]).toBe(
-      `http.extraHeader=AUTHORIZATION: basic ${Buffer.from('x-access-token:ghs_secret').toString('base64')}`,
-    );
-    expect(calls[2]).toEqual(['checkout', '-q', 'FETCH_HEAD']);
+    expect(calls).toEqual([
+      ['init', '-q'],
+      ['fetch', '-q', '--depth', '1', 'https://github.com/acme/shop.git', SHA, BASE],
+      ['checkout', '-q', SHA],
+    ]);
+    for (const [, args, options] of run.mock.calls) {
+      expect(args.join(' ')).not.toContain('ghs_secret');
+      expect(options.env).toMatchObject({
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+        GIT_CONFIG_VALUE_0: header,
+      });
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("keeps the app's secrets out of git's environment", async () => {
+    vi.stubEnv('GITHUB_WEBHOOK_SECRET', 'webhook-secret');
+    const env = gitAuthEnv('t');
+    expect(env.GITHUB_WEBHOOK_SECRET).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
+  it('fetches only the head when there is no separate base', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
+    const run = vi.fn<ProcessRunner>(async () => ({ code: 0, stdout: '', stderr: '' }));
+    await checkoutCommit({ repo: REPO, sha: SHA, baseSha: SHA, token: 't', dir, run });
+    expect(run.mock.calls[1]![1].slice(-1)).toEqual([SHA]);
     rmSync(dir, { recursive: true, force: true });
   });
 
   it('reports a failed fetch without the token', async () => {
     const run = vi.fn<ProcessRunner>(async (_cmd, args) =>
       args.includes('fetch')
-        ? { code: 128, stdout: '', stderr: 'fatal: repository not found' }
+        ? { code: 128, stdout: '', stderr: 'fatal: repository not found (ghs_secret)' }
         : { code: 0, stdout: '', stderr: '' },
     );
     const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
-    await expect(checkoutCommit({ repo: REPO, sha: SHA, token: 't', dir, run })).rejects.toThrow(
-      'git fetch failed for acme/shop: fatal: repository not found',
+    const failed = checkoutCommit({ repo: REPO, sha: SHA, token: 'ghs_secret', dir, run });
+    await expect(failed).rejects.toThrow(
+      'git fetch failed for acme/shop: fatal: repository not found (***)',
     );
     rmSync(dir, { recursive: true, force: true });
   });

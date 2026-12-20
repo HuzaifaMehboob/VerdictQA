@@ -20,16 +20,26 @@ export interface LevelProfile {
   maxInline: number;
   /** Further capped by `usage.maxPerRun` and the monthly budget. */
   maxCalls: number;
+  /** Most model turns per call with tools; a call that runs out is retried once without tools. */
+  maxTurns: number;
 }
 
 export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
-  low: { model: 'parse', verifyModel: 'parse', strictness: 'low', maxInline: 3, maxCalls: 2 },
+  low: {
+    model: 'parse',
+    verifyModel: 'parse',
+    strictness: 'low',
+    maxInline: 3,
+    maxCalls: 2,
+    maxTurns: 8,
+  },
   medium: {
     model: 'repair',
     verifyModel: 'parse',
     strictness: 'medium',
     maxInline: 10,
     maxCalls: 10,
+    maxTurns: 16,
   },
   high: {
     model: 'repair',
@@ -37,6 +47,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     strictness: 'high',
     maxInline: 50,
     maxCalls: 25,
+    maxTurns: 30,
   },
 };
 
