@@ -20,6 +20,8 @@ export interface LevelProfile {
   maxInline: number;
   /** Further capped by `usage.maxPerRun` and the monthly budget. */
   maxCalls: number;
+  /** Most model turns per call with tools; a call that runs out is retried once without tools. */
+  maxTurns: number;
   /** The context pack (Phase 1): off until the eval shows it helps. */
   context: ContextProfile;
 }
@@ -41,6 +43,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     strictness: 'low',
     maxInline: 3,
     maxCalls: 2,
+    maxTurns: 8,
     context: {
       mode: 'off',
       maxTokens: 20_000,
@@ -55,6 +58,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     strictness: 'medium',
     maxInline: 10,
     maxCalls: 10,
+    maxTurns: 16,
     context: {
       mode: 'off',
       maxTokens: 40_000,
@@ -69,6 +73,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     strictness: 'high',
     maxInline: 50,
     maxCalls: 25,
+    maxTurns: 30,
     context: {
       mode: 'off',
       maxTokens: 70_000,

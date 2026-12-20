@@ -44,6 +44,8 @@ export interface AskClaudeRequest {
   tools?: string[];
   /** Folder the call runs in (what the tools can read). Defaults to the temp folder. */
   cwd?: string;
+  /** Most model turns a call with tools may take; it fails with {@link MaxTurnsError} past it. */
+  maxTurns?: number;
 }
 
 export interface TokenUsage {
@@ -63,6 +65,8 @@ export interface ClaudeAnswer {
   tokens: TokenUsage;
   /** Model turns inside the call (more than 1 when the reviewer uses tools). */
   turns?: number;
+  /** Repo-relative paths the call's `Read` tool opened, in call order (for the eval harness). */
+  reads?: string[];
 }
 
 /** Sends a prompt and returns the answer text. The engine's steps depend on this, not on the CLI. */
@@ -79,6 +83,11 @@ export interface AskClaudeOptions {
 
 export class ClaudeError extends Error {
   override name = 'ClaudeError';
+}
+
+/** A call with tools used up its `maxTurns` before answering. */
+export class MaxTurnsError extends ClaudeError {
+  override name = 'MaxTurnsError';
 }
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -109,10 +118,17 @@ const IMAGE_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
-export function claudeArgs(model: string, system: string, tools: string[] = []): string[] {
+export function claudeArgs(
+  model: string,
+  system: string,
+  tools: string[] = [],
+  maxTurns?: number,
+): string[] {
   // Each tool only inside the working folder (the PR's checkout): outside it, reads are refused.
   const allowed =
     tools.length > 0 ? ['--allowedTools', tools.map((tool) => `${tool}(./**)`).join(',')] : [];
+  // A turn limit only matters when tools can make the call loop.
+  const turns = tools.length > 0 && maxTurns ? ['--max-turns', String(maxTurns)] : [];
   return [
     '-p',
     '--model',
@@ -125,6 +141,7 @@ export function claudeArgs(model: string, system: string, tools: string[] = []):
     '--tools',
     tools.join(','),
     ...allowed,
+    ...turns,
     '--strict-mcp-config',
     '--setting-sources',
     '',
@@ -154,7 +171,12 @@ export async function askClaude(
 ): Promise<ClaudeAnswer> {
   const run = options.run ?? runProcess;
   const command = options.command ?? process.env.QA_CLAUDE_BIN ?? 'claude';
-  const args = claudeArgs(request.model, request.system ?? DEFAULT_SYSTEM_PROMPT, request.tools);
+  const args = claudeArgs(
+    request.model,
+    request.system ?? DEFAULT_SYSTEM_PROMPT,
+    request.tools,
+    request.maxTurns,
+  );
   const label = request.label ? `${request.label} ` : '';
   const input = await userMessage(request.prompt, request.images);
 
@@ -178,6 +200,11 @@ export async function askClaude(
   const durationMs = Math.round(performance.now() - started);
 
   const parsed = parseResult(output);
+  if (parsed.subtype === 'error_max_turns') {
+    throw new MaxTurnsError(
+      `Claude (${request.model}) ${label}used all ${request.maxTurns ?? '?'} turns without answering.`,
+    );
+  }
   if (parsed.is_error || parsed.subtype !== 'success' || parsed.result === undefined) {
     throw new ClaudeError(
       `Claude (${request.model}) ${label}failed: ${parsed.result ?? parsed.subtype}`,
@@ -188,6 +215,7 @@ export async function askClaude(
   options.log?.(`claude ${label}${request.model} ${(durationMs / 1000).toFixed(1)}s${cost}`);
 
   const usage = parsed.usage;
+  const reads = readPaths(output.stdout, request.cwd ?? tmpdir());
   return {
     text: parsed.result,
     model: request.model,
@@ -200,12 +228,49 @@ export async function askClaude(
       cacheCreation: usage?.cache_creation_input_tokens ?? 0,
     },
     ...(parsed.num_turns !== undefined && { turns: parsed.num_turns }),
+    reads,
   };
 }
 
 /** Wraps {@link askClaude} as an {@link Ask}. */
 export function claudeAsk(options: AskClaudeOptions = {}): Ask {
   return async (request) => (await askClaude(request, options)).text;
+}
+
+const assistantSchema = z.object({
+  type: z.literal('assistant'),
+  message: z.object({ content: z.array(z.unknown()).default([]) }),
+});
+
+const readSchema = z.object({
+  type: z.literal('tool_use'),
+  name: z.literal('Read'),
+  input: z.object({ file_path: z.string() }),
+});
+
+/** The `Read` inputs of the `assistant` events, relative to `cwd`; paths outside it are dropped. */
+function readPaths(stdout: string, cwd: string): string[] {
+  const reads: string[] = [];
+  for (const line of stdout.split('\n')) {
+    let json: unknown;
+    try {
+      json = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const event = assistantSchema.safeParse(json);
+    if (!event.success) continue;
+    for (const block of event.data.message.content) {
+      const read = readSchema.safeParse(block);
+      if (!read.success || !path.isAbsolute(read.data.input.file_path)) continue;
+      const relative = path.relative(cwd, read.data.input.file_path);
+      const outside = relative === '..' || relative.startsWith(`..${path.sep}`);
+      if (relative && !outside && !path.isAbsolute(relative)) {
+        reads.push(relative.split(path.sep).join('/'));
+      }
+    }
+  }
+  return reads;
 }
 
 /** Finds the final `result` event among the stream-json lines. */
