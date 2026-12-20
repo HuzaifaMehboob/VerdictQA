@@ -25,13 +25,21 @@ const { rules } = parsePathRules(CONFIG);
 describe('LEVEL_PROFILES', () => {
   it('holds the three profiles', () => {
     expect(LEVEL_PROFILES).toEqual({
-      low: { model: 'parse', verifyModel: 'parse', strictness: 'low', maxInline: 3, maxCalls: 2 },
+      low: {
+        model: 'parse',
+        verifyModel: 'parse',
+        strictness: 'low',
+        maxInline: 3,
+        maxCalls: 2,
+        maxTurns: 8,
+      },
       medium: {
         model: 'repair',
         verifyModel: 'parse',
         strictness: 'medium',
         maxInline: 10,
         maxCalls: 10,
+        maxTurns: 16,
       },
       high: {
         model: 'repair',
@@ -39,6 +47,7 @@ describe('LEVEL_PROFILES', () => {
         strictness: 'high',
         maxInline: 50,
         maxCalls: 25,
+        maxTurns: 30,
       },
     });
   });
