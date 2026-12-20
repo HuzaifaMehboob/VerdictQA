@@ -96,6 +96,35 @@ describe('askClaude', () => {
     expect(options.timeoutMs).toBe(10 * 60_000);
   });
 
+  it('collects the files the reviewer read', async () => {
+    const cwd = path.resolve('/work/repo');
+    const read = (file_path: string) => ({ type: 'tool_use', name: 'Read', input: { file_path } });
+    const stdout = [
+      JSON.stringify({ type: 'system', subtype: 'init' }),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [{ type: 'text', text: 'Reading.' }, read(path.join(cwd, 'src/a.ts'))],
+        },
+      }),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            read('/etc/passwd'),
+            { type: 'tool_use', name: 'Grep', input: { pattern: 'x' } },
+          ],
+        },
+      }),
+      JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '{}' }),
+    ].join('\n');
+    const answer = await askClaude(
+      { model: 'm', prompt: 'p', tools: ['Read', 'Grep', 'Glob'], cwd },
+      { run: fakeRunner(stdout) },
+    );
+    expect(answer.reads).toEqual(['src/a.ts']);
+  });
+
   it("gives the Claude process its login and system variables, not the app's secrets", async () => {
     vi.stubEnv('GITHUB_WEBHOOK_SECRET', 'webhook-secret');
     vi.stubEnv('ENCRYPTION_KEY', 'encryption-key');
