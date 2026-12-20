@@ -11,6 +11,8 @@ export interface GraphStore {
   /** Every reference spelled `name`, in any file: callers are told apart by their imports. */
   findReferencesByName(repoId: number, name: string): Promise<ReferenceRecord[]>;
   findImporters(repoId: number, path: string): Promise<ImportEdge[]>;
+  /** The imports a file makes. */
+  findImports(repoId: number, fromPath: string): Promise<ImportEdge[]>;
   routesFor(repoId: number, paths: string[]): Promise<RouteLink[]>;
   replaceRoutes(repoId: number, links: RouteLink[]): Promise<void>;
 }

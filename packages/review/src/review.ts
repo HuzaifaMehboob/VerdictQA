@@ -201,6 +201,7 @@ export async function reviewDiff({
     hasCriteria: Boolean(criteria?.items.length),
     suppressedKinds,
     withContext: Boolean(context),
+    repoMap: planned.repoMap,
   });
   // Reviewer and verifier calls use tools: past the turn limit they are retried once without them.
   const toolAsk = maxTurns ? retryWithoutTools(ask, log) : ask;
@@ -336,6 +337,8 @@ export async function reviewDiff({
 interface Plan {
   parts: ReviewPart[];
   skipped: SkippedFile[];
+  /** The repo map for the system prompt; empty without one. */
+  repoMap?: string;
   report?: ContextReport;
 }
 
@@ -353,12 +356,12 @@ async function planWithContext(
   log: (line: string) => void,
 ): Promise<Plan> {
   try {
-    const { parts, report } = await planContextParts(files, context, maxChunkChars);
+    const { parts, repoMap, report } = await planContextParts(files, context, maxChunkChars);
     log(
       `context: ${report.changedSymbols} changed symbol(s), ${report.itemsKept} item(s) packed, ${report.itemsDropped} dropped, ${report.ms}ms`,
     );
     for (const warning of report.warnings) log(`context warning: ${warning}`);
-    return { parts, skipped: [], report };
+    return { parts, skipped: [], repoMap, report };
   } catch (error) {
     log(
       `context pack failed, reviewing without it: ${error instanceof Error ? error.message : String(error)}`,

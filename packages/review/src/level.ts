@@ -32,6 +32,8 @@ export interface ContextProfile {
   maxTokens: number;
   callersPerSymbol: number;
   testsPerSymbol: number;
+  /** Tokens for the repo map in the system prompt (only with the code graph). */
+  repoMapTokens: number;
 }
 
 export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
@@ -42,7 +44,13 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     maxInline: 3,
     maxCalls: 2,
     maxTurns: 8,
-    context: { mode: 'off', maxTokens: 20_000, callersPerSymbol: 2, testsPerSymbol: 1 },
+    context: {
+      mode: 'off',
+      maxTokens: 20_000,
+      callersPerSymbol: 2,
+      testsPerSymbol: 1,
+      repoMapTokens: 0,
+    },
   },
   medium: {
     model: 'repair',
@@ -51,7 +59,13 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     maxInline: 10,
     maxCalls: 10,
     maxTurns: 16,
-    context: { mode: 'off', maxTokens: 40_000, callersPerSymbol: 4, testsPerSymbol: 2 },
+    context: {
+      mode: 'off',
+      maxTokens: 40_000,
+      callersPerSymbol: 4,
+      testsPerSymbol: 2,
+      repoMapTokens: 1_000,
+    },
   },
   high: {
     model: 'repair',
@@ -60,7 +74,13 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     maxInline: 50,
     maxCalls: 25,
     maxTurns: 30,
-    context: { mode: 'off', maxTokens: 70_000, callersPerSymbol: 6, testsPerSymbol: 3 },
+    context: {
+      mode: 'off',
+      maxTokens: 70_000,
+      callersPerSymbol: 6,
+      testsPerSymbol: 3,
+      repoMapTokens: 1_500,
+    },
   },
 };
 

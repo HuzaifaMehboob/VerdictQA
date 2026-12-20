@@ -174,6 +174,24 @@ describe('reviewDiff with the context pack', () => {
     expect(result.inline).toHaveLength(1);
   });
 
+  it('puts the repo map in the system prompt when the source has one', async () => {
+    const source = { ...fakeSource(), repoMap: async () => 'src/cart.ts: function checkout()' };
+    const ask = vi.fn(async (_request: AskClaudeRequest) =>
+      JSON.stringify({ summary: 's', confidence: 5, findings: [] }),
+    );
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      context: { ...options(source), repoMapTokens: 500 },
+    });
+    expect(ask.mock.calls[0]![0].system).toContain('Repository map');
+    expect(ask.mock.calls[0]![0].system).toContain('src/cart.ts: function checkout()');
+    expect(ask.mock.calls[0]![0].prompt).not.toContain('Repository map');
+  });
+
   it('still reviews when the pack cannot read the code, and logs why', async () => {
     const broken = { ...fakeSource(), outline: () => Promise.reject(new Error('down')) };
     const ask = vi.fn(async () => JSON.stringify({ summary: 's', confidence: 5, findings: [] }));
