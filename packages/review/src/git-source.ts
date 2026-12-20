@@ -1,0 +1,91 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  FallbackSource,
+  TreeSitterIndexer,
+  type CodeSearch,
+  type ContextSource,
+  type RepoReader,
+  type Rev,
+  type SearchHit,
+} from '@qa/context';
+import { childEnv, runProcess, type ProcessRunner } from '@qa/engine';
+
+export interface GitSourceOptions {
+  /** The PR's head commit, checked out. */
+  repoDir: string;
+  /** The PR's base commit, fetched into the same clone (see `checkoutCommit`). */
+  baseSha: string;
+  run?: ProcessRunner;
+}
+
+const gitEnv = () => ({ ...childEnv(() => false), GIT_TERMINAL_PROMPT: '0' });
+
+/** Reads head from the checkout and base with `git show`; never outside the repo. */
+export function gitRepoReader({
+  repoDir,
+  baseSha,
+  run = runProcess,
+}: GitSourceOptions): RepoReader {
+  const root = path.resolve(repoDir);
+  const cache = new Map<string, Promise<string | null>>();
+  const read = async (rev: Rev, file: string): Promise<string | null> => {
+    const absolute = path.resolve(root, file);
+    if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) return null;
+    if (rev === 'head') return readFile(absolute, 'utf8').catch(() => null);
+    const relative = path.relative(root, absolute).split(path.sep).join('/');
+    const output = await run('git', ['show', `${baseSha}:${relative}`], {
+      cwd: root,
+      env: gitEnv(),
+      timeoutMs: 30_000,
+    });
+    return output.code === 0 ? output.stdout : null;
+  };
+  return {
+    readFile: (rev, file) => {
+      const key = `${rev}:${file}`;
+      let text = cache.get(key);
+      if (!text) {
+        text = read(rev, file);
+        cache.set(key, text);
+      }
+      return text;
+    },
+  };
+}
+
+/** Whole-word, fixed-string search of the checkout with `git grep` (no extra tool to install). */
+export function gitCodeSearch({
+  repoDir,
+  run = runProcess,
+}: Omit<GitSourceOptions, 'baseSha'>): CodeSearch {
+  return {
+    findWord: async (word, { limit, exclude = [] }) => {
+      const output = await run(
+        'git',
+        ['grep', '-n', '-w', '-F', '-I', '--no-color', '--full-name', '-e', word],
+        { cwd: repoDir, env: gitEnv(), timeoutMs: 30_000 },
+      );
+      // Exit 1 means no match.
+      if (output.code !== 0) return [];
+      const skip = new Set(exclude);
+      const hits: SearchHit[] = [];
+      for (const line of output.stdout.split('\n')) {
+        const match = /^(.+?):(\d+):/.exec(line);
+        if (!match || skip.has(match[1]!)) continue;
+        hits.push({ path: match[1]!, line: Number(match[2]) });
+        if (hits.length >= limit) break;
+      }
+      return hits;
+    },
+  };
+}
+
+/** The Phase 1 context source for a checked-out PR: tree-sitter outlines and `git grep` callers. */
+export function gitContextSource(options: GitSourceOptions): ContextSource {
+  return new FallbackSource({
+    reader: gitRepoReader(options),
+    search: gitCodeSearch(options),
+    indexer: new TreeSitterIndexer(),
+  });
+}

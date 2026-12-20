@@ -1,0 +1,40 @@
+[
+  {
+    "id": "example-scored",
+    "repo": "example/example",
+    "pr": 1,
+    "title": "Example entry: replace with a curated PR (see README)",
+    "description": "",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "headSha": "1111111111111111111111111111111111111111",
+    "pilot": true,
+    "bugs": [
+      {
+        "path": "src/example.ts",
+        "start": 10,
+        "end": 12,
+        "note": "What the fix changed and why",
+        "source": "https://github.com/example/example/commit/2222222222222222222222222222222222222222"
+      }
+    ]
+  },
+  {
+    "id": "example-smoke",
+    "repo": "example/example",
+    "pr": 2,
+    "title": "Example smoke entry: replace with this repo's PR #16 or #18",
+    "description": "",
+    "baseSha": "3333333333333333333333333333333333333333",
+    "headSha": "4444444444444444444444444444444444444444",
+    "smoke": true,
+    "bugs": [
+      {
+        "path": "src/example.ts",
+        "start": 5,
+        "end": 5,
+        "note": "Bug from the posted review, confirmed by reading the code",
+        "source": "https://github.com/example/example/pull/2"
+      }
+    ]
+  }
+]

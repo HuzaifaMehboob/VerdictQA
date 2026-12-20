@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { askValidated, type Ask } from '@qa/engine';
+import type { ContextReport } from '@qa/context';
+import { askValidated, retryWithoutTools, type Ask } from '@qa/engine';
+import { citedCode, planContextParts, type ReviewContextOptions, type ReviewPart } from './context';
 import { diffHash, parseDiff, type DiffFile } from './diff';
 import {
   DEFAULT_MAX_INLINE,
@@ -30,7 +32,7 @@ import {
   withNotes,
   type StoredOverview,
 } from './overview';
-import { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, type CriterionRef } from './prompt';
+import { READ_ONLY_TOOLS, reviewPrompt, reviewSystem, type CriterionRef } from './prompt';
 import { openFindings, scoreConfidence, type OpenFinding, type StoredOpenFinding } from './score';
 import { verifyFindings } from './verify';
 
@@ -57,6 +59,8 @@ export interface ReviewDiffOptions {
   };
   /** Most model calls this review may make (the verifier counts as one). */
   maxCalls?: number;
+  /** Most turns per reviewer or verifier call; past it the call is retried once without tools. */
+  maxTurns?: number;
   maxInline?: number;
   /** Which severities go inline (low: P0 · medium: P0, P1 · high: all). */
   strictness?: Strictness;
@@ -68,6 +72,8 @@ export interface ReviewDiffOptions {
   criteria?: { ticket: string; items: CriterionRef[] };
   /** Kinds the team turned off with 👎: dropped, and the model is told not to report them. */
   suppressedKinds?: string[];
+  /** The context pack: related files share a call, with their callers, types and tests. Off when missing. */
+  context?: ReviewContextOptions;
   maxChunkChars?: number;
   log?: (line: string) => void;
   /**
@@ -104,6 +110,8 @@ export interface ReviewResult {
   criteria?: CriterionCoverage[];
   /** Hashes of the files reviewed now or unchanged, for the next review to compare. */
   fileHashes: Record<string, string>;
+  /** What the context pack did; missing when the review ran without it. */
+  context?: ContextReport;
 }
 
 /**
@@ -125,12 +133,14 @@ export async function reviewDiff({
   repoDir,
   previous = {},
   maxCalls = Number.POSITIVE_INFINITY,
+  maxTurns,
   maxInline = DEFAULT_MAX_INLINE,
   strictness = 'medium',
   ignorePaths = [],
   rules,
   criteria,
   suppressedKinds = [],
+  context,
   maxChunkChars = DEFAULT_CHUNK_CHARS,
   log = () => {},
   onStep = () => {},
@@ -153,19 +163,22 @@ export async function reviewDiff({
   // Hashes stay on the whole diff; only the prompt leaves out className-only hunks.
   const styled = dropClassNameHunks(changed);
 
-  const { chunks: allChunks, skipped: tooLarge } = chunkFiles(
-    prioritizeFiles(styled.files, title),
-    maxChunkChars,
-  );
+  const ordered = prioritizeFiles(styled.files, title);
+  const planned = context
+    ? await planWithContext(ordered, context, maxChunkChars, log)
+    : planPlain(ordered, maxChunkChars);
+  const allChunks = planned.parts;
   // Keep a call for the verifier only when the budget leaves one for the review too.
   const reviewCalls = Math.max(1, maxCalls - (verifyModel && maxCalls >= 2 ? 1 : 0));
   const chunks = allChunks.slice(0, reviewCalls);
   const overBudget = allChunks
     .slice(reviewCalls)
-    .flat()
+    .flatMap((part) => part.files)
     .map((file) => ({ path: file.path, reason: "over this review's call budget" }));
-  const skipped = [...gated.skipped, ...styled.skipped, ...tooLarge, ...overBudget];
-  const reviewed = chunks.flat();
+  const skipped = [...gated.skipped, ...styled.skipped, ...planned.skipped, ...overBudget];
+  // A large file split into pieces is still one reviewed file.
+  const reviewedPaths = new Set(chunks.flatMap((part) => part.files.map((file) => file.path)));
+  const reviewed = styled.files.filter((file) => reviewedPaths.has(file.path));
   log(
     `review: ${reviewed.length} file(s) in ${chunks.length} part(s), ${unchanged.length} unchanged, ${skipped.length} skipped`,
   );
@@ -180,29 +193,39 @@ export async function reviewDiff({
   }
   const found: Finding[] = [];
   const coverage = new Map<string, CriterionCoverage>();
-  for (const [index, files] of chunks.entries()) {
+  // The same for every part, so the CLI's cached system prompt covers it after the first part.
+  const system = reviewSystem({
+    parts: chunks.length,
+    rules,
+    strictness,
+    hasCriteria: Boolean(criteria?.items.length),
+    suppressedKinds,
+    withContext: Boolean(context),
+  });
+  // Reviewer and verifier calls use tools: past the turn limit they are retried once without them.
+  const toolAsk = maxTurns ? retryWithoutTools(ask, log) : ask;
+  for (const [index, { files, context: packed }] of chunks.entries()) {
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
     await step(`Reviewing part ${index + 1} of ${chunks.length}`);
     const answer = await askValidated({
-      ask,
+      ask: toolAsk,
       request: {
         model,
-        system: REVIEW_SYSTEM,
+        system,
         prompt: reviewPrompt({
           title,
           description,
           files,
           part: index + 1,
           parts: chunks.length,
-          rules,
-          strictness,
           criteria,
-          suppressedKinds,
+          context: packed,
         }),
         step: 'review',
         label,
         tools: READ_ONLY_TOOLS,
         cwd: repoDir,
+        ...(maxTurns && { maxTurns }),
       },
       validate: parseReviewAnswer,
       Invalid: ReviewAnswerError,
@@ -228,11 +251,13 @@ export async function reviewDiff({
   const verified =
     verifyModel && chunks.length < maxCalls
       ? await verifyFindings({
-          ask,
+          ask: toolAsk,
           model: verifyModel,
+          maxTurns,
           findings: found,
           files: reviewed,
           repoDir,
+          ...(context && { cited: await citedCode(found, context.source) }),
           rules,
           suppressedKinds,
         })
@@ -304,7 +329,42 @@ export async function reviewDiff({
         ),
       }),
     fileHashes: Object.fromEntries(covered.map((file) => [file.path, hashes.get(file.path)!])),
+    ...(planned.report && { context: planned.report }),
   };
+}
+
+interface Plan {
+  parts: ReviewPart[];
+  skipped: SkippedFile[];
+  report?: ContextReport;
+}
+
+/** Without the context pack: files in order, cut into chunks; a file over the limit is skipped. */
+function planPlain(files: DiffFile[], maxChunkChars: number): Plan {
+  const { chunks, skipped } = chunkFiles(files, maxChunkChars);
+  return { parts: chunks.map((chunk) => ({ files: chunk, context: '' })), skipped };
+}
+
+/** With the context pack; if it fails, the plain plan, so the review still runs. */
+async function planWithContext(
+  files: DiffFile[],
+  context: ReviewContextOptions,
+  maxChunkChars: number,
+  log: (line: string) => void,
+): Promise<Plan> {
+  try {
+    const { parts, report } = await planContextParts(files, context, maxChunkChars);
+    log(
+      `context: ${report.changedSymbols} changed symbol(s), ${report.itemsKept} item(s) packed, ${report.itemsDropped} dropped, ${report.ms}ms`,
+    );
+    for (const warning of report.warnings) log(`context warning: ${warning}`);
+    return { parts, skipped: [], report };
+  } catch (error) {
+    log(
+      `context pack failed, reviewing without it: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return planPlain(files, maxChunkChars);
+  }
 }
 
 /**

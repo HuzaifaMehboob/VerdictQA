@@ -37,18 +37,83 @@ export interface CriterionRef {
   text: string;
 }
 
+/**
+ * What stays the same for every part of one review: the rules, the answer format and
+ * the notes. It goes in the system prompt, which the CLI caches, so parts 2..N of a
+ * review reuse it instead of paying for it again.
+ */
+export interface ReviewInstructionsInput {
+  /** How many parts the review has; the summary asked for differs when there are several. */
+  parts: number;
+  rules?: string;
+  strictness?: Strictness;
+  /** Whether a Jira ticket's criteria are in the prompt (the answer then lists them). */
+  hasCriteria?: boolean;
+  /** Finding kinds the team turned off with 👎: never report them. */
+  suppressedKinds?: string[];
+  /** The prompt carries packed code context: ask for evidence the verifier can check. */
+  withContext?: boolean;
+}
+
+/** One part's material: the PR text, the ticket's criteria and this part's diff. */
 export interface ReviewPromptInput {
   title: string;
   description?: string;
   files: DiffFile[];
   part: number;
   parts: number;
-  rules?: string;
-  strictness?: Strictness;
   /** The linked ticket's acceptance criteria; the reviewer says which ones the diff touches. */
   criteria?: { ticket: string; items: CriterionRef[] };
-  /** Finding kinds the team turned off with 👎: never report them. */
-  suppressedKinds?: string[];
+  /** Packed code context for this part (callers, types, tests), already rendered. */
+  context?: string;
+}
+
+export function reviewSystem({
+  parts,
+  rules,
+  strictness = 'medium',
+  hasCriteria = false,
+  suppressedKinds = [],
+  withContext = false,
+}: ReviewInstructionsInput): string {
+  const evidenceField = withContext
+    ? `, "evidence": [{"path": "<file>", "start": <first line>, "end": <last line>}]`
+    : '';
+  const criteriaField = hasCriteria
+    ? `,\n "criteria": [{"id": "<criterion id>", "touched": true | false, "note": "<one short sentence: what in this diff implements it, or that nothing does>"}]`
+    : '';
+  const notes = [
+    'Severity: P0 = breaks behaviour, loses data or is unsafe; P1 = a bug in some cases or a broken contract; P2 = worth a second look.',
+    `Kind: one of ${KINDS.join(', ')}.`,
+    'Point every finding at a numbered line of the diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.',
+    'Add one "files" entry for every file in the diff. When the score is below 5 and you have no findings, "confidenceReason" must name the concrete risk (what could go wrong, and where).',
+    'Return "findings": [] when you find no real problem.',
+    // Low asks for P0/P1 only; elsewhere a real problem must not hide in the prose.
+    strictness !== 'low' &&
+      'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".',
+    STRICTNESS_NOTE[strictness],
+    suppressedKinds.length > 0 &&
+      `The team turned these kinds off for this repository; report them only as P0, and do not report a smaller problem of these kinds under another kind: ${suppressedKinds.join(', ')}.`,
+    withContext &&
+      'Code context (changed signatures, callers, types, tests) comes with the diff; read more of the repository only when it is not enough. In each finding, "evidence" lists up to 5 line ranges you relied on, from the context headers or files you read.',
+  ].filter(Boolean);
+
+  return `${REVIEW_SYSTEM}
+
+${rulesSection(rules)}The user message holds the pull request's title and description, any acceptance criteria, and the changed files. In the diff, each line starts with "+" (added), " " (kept) or "-" (removed); added and kept lines then show their line number in the new version, then "|" and the code.
+
+Reply with only this JSON object:
+{"summary": "${
+    parts > 1
+      ? "<one sentence on the files in this part only: what they change and the main problem, or that you found none. Don't mention other parts or files you were not shown>"
+      : '<1-3 sentences: what the change does and its main risk, or that you found no problems>'
+  }",
+ "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
+ "confidenceReason": "<one sentence, under 200 characters: why the score is what it is; name the concrete risk when it is below 5>",
+ "files": [{"path": "<file path exactly as shown in the diff>", "change": "<one short sentence: what changed in this file>"}],
+ "findings": [{"path": "<file path exactly as shown in the diff>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"${evidenceField}}]${criteriaField}}
+
+${notes.join('\n')}`;
 }
 
 export function reviewPrompt({
@@ -57,10 +122,8 @@ export function reviewPrompt({
   files,
   part,
   parts,
-  rules,
-  strictness = 'medium',
   criteria,
-  suppressedKinds = [],
+  context = '',
 }: ReviewPromptInput): string {
   const about = description?.trim()
     ? description.trim().slice(0, DESCRIPTION_LIMIT)
@@ -73,41 +136,14 @@ export function reviewPrompt({
         .map((item) => `- ${item.id}: ${item.text}`)
         .join('\n')}\n\n`
     : '';
-  const criteriaField = criteria?.items.length
-    ? `,\n "criteria": [{"id": "<criterion id>", "touched": true | false, "note": "<one short sentence: what in this diff implements it, or that nothing does>"}]`
-    : '';
-  const notes = [
-    'Severity: P0 = breaks behaviour, loses data or is unsafe; P1 = a bug in some cases or a broken contract; P2 = worth a second look.',
-    `Kind: one of ${KINDS.join(', ')}.`,
-    'Point every finding at a numbered line of this diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.',
-    'Add one "files" entry for every file shown above. When the score is below 5 and you have no findings, "confidenceReason" must name the concrete risk (what could go wrong, and where).',
-    'Return "findings": [] when you find no real problem.',
-    // Low asks for P0/P1 only; elsewhere a real problem must not hide in the prose.
-    strictness !== 'low' &&
-      'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".',
-    STRICTNESS_NOTE[strictness],
-    suppressedKinds.length > 0 &&
-      `The team turned these kinds off for this repository; report them only as P0, and do not report a smaller problem of these kinds under another kind: ${suppressedKinds.join(', ')}.`,
-  ].filter(Boolean);
 
   return `Pull request: ${title}
 Description:
 ${about}
 
-Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}. Each line starts with "+" (added), " " (kept) or "-" (removed); added and kept lines then show their line number in the new version, then "|" and the code.
+${criteriaBlock}${context ? `${context}\n` : ''}Changed files${parts > 1 ? ` (part ${part} of ${parts})` : ''}:
 
 ${diff}
 
-${criteriaBlock}${rulesSection(rules)}Reply with only this JSON object:
-{"summary": "${
-    parts > 1
-      ? "<one sentence on the files in this part only: what they change and the main problem, or that you found none. Don't mention other parts or files you were not shown>"
-      : '<1-3 sentences: what the change does and its main risk, or that you found no problems>'
-  }",
- "confidence": <0-5: how safe this change is to merge; 5 = no concerns, 0 = do not merge>,
- "confidenceReason": "<one sentence, under 200 characters: why the score is what it is; name the concrete risk when it is below 5>",
- "files": [{"path": "<file path exactly as shown above>", "change": "<one short sentence: what changed in this file>"}],
- "findings": [{"path": "<file path exactly as shown above>", "line": <a line number shown in the diff>, "severity": "P0" | "P1" | "P2", "kind": "<one kind from the list below>", "title": "<under 80 characters>", "body": "<what is wrong, why it matters, and the fix>", "suggestion": "<optional: the whole commented line, fixed, keeping its indentation; only when the fix fits on that one line>"}]${criteriaField}}
-
-${notes.join('\n')}`;
+Reply with only the JSON object described in your instructions.`;
 }

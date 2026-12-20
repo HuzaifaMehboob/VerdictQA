@@ -39,6 +39,7 @@ export function verifyPrompt(
   files: DiffFile[],
   rules?: string,
   suppressedKinds: string[] = [],
+  cited: string[] = [],
 ): string {
   const paths = new Set(findings.map((finding) => finding.path));
   const diff = files
@@ -48,7 +49,9 @@ export function verifyPrompt(
   const list = findings
     .map(
       (finding, index) =>
-        `${index}. [${finding.severity}] ${finding.path}:${finding.line}: ${finding.title}\n   ${finding.body}`,
+        `${index}. [${finding.severity}] ${finding.path}:${finding.line}: ${finding.title}\n   ${finding.body}${
+          cited[index] ? `\n   Code the reviewer cited:\n${cited[index]}` : ''
+        }`,
     )
     .join('\n');
   return `Findings to check:
@@ -74,9 +77,13 @@ export interface VerifyOptions {
   findings: Finding[];
   files: DiffFile[];
   repoDir: string;
+  /** Most turns for the verifier call (see {@link reviewDiff}'s `maxTurns`). */
+  maxTurns?: number;
   rules?: string;
   /** Kinds the team turned off: a finding that is really one of them is rejected. */
   suppressedKinds?: string[];
+  /** Per finding, the code its evidence points to (context pack): checked before searching again. */
+  cited?: string[];
 }
 
 export interface Verified {
@@ -91,8 +98,10 @@ export async function verifyFindings({
   findings,
   files,
   repoDir,
+  maxTurns,
   rules,
   suppressedKinds = [],
+  cited = [],
 }: VerifyOptions): Promise<Verified> {
   if (findings.length === 0) return { confirmed: [], rejected: [] };
   const { verdicts } = await askValidated({
@@ -100,11 +109,12 @@ export async function verifyFindings({
     request: {
       model,
       system: VERIFY_SYSTEM,
-      prompt: verifyPrompt(findings, files, rules, suppressedKinds),
+      prompt: verifyPrompt(findings, files, rules, suppressedKinds, cited),
       step: 'review',
       label: 'verify',
       tools: READ_ONLY_TOOLS,
       cwd: repoDir,
+      ...(maxTurns && { maxTurns }),
     },
     validate: parseVerdicts,
     Invalid: VerifyAnswerError,

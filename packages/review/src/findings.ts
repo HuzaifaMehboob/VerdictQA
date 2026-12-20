@@ -46,6 +46,18 @@ const findingSchema = z.object({
   suggestion: z.string().max(2000).optional(),
   /** Anything outside the list (or missing) counts as "other". */
   kind: z.enum(KINDS).catch('other'),
+  /** Code the reviewer relied on (context pack): shown to the verifier. Dropped when malformed. */
+  evidence: z
+    .array(
+      z.object({
+        path: z.string().min(1),
+        start: z.number().int().positive(),
+        end: z.number().int().positive(),
+      }),
+    )
+    .max(5)
+    .optional()
+    .catch(undefined),
 });
 
 const criterionCoverageSchema = z.object({

@@ -23,14 +23,17 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
+  gitContextSource,
   reviewSection,
   scoreRisk,
   type CriterionRef,
+  type GitSourceOptions,
   type LevelInfo,
   type LevelProfile,
   type ReviewResult,
   type ReviewStatus,
 } from '@qa/review';
+import type { ContextSource } from '@qa/context';
 import { withRepoSettings, type LoadedConfig, type RepoSettings } from '@qa/shared';
 import {
   REVIEW_SECTION_MARKER,
@@ -54,6 +57,8 @@ export interface ReviewDeps {
   /** Injected for tests; default the real Claude Code call and git checkout. */
   claude?: (request: AskClaudeRequest) => Promise<ClaudeAnswer>;
   checkout?: (options: CheckoutOptions) => Promise<void>;
+  /** The context pack's code source for a checkout (only used when the level turns the pack on). */
+  contextSource?: (options: GitSourceOptions) => ContextSource;
   /** Reads the PR's Jira ticket, so the review can say which criteria the diff touches. */
   getTicket?: (key: string) => Promise<Ticket>;
   log?: (line: string) => void;
@@ -168,6 +173,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       await (deps.checkout ?? checkoutCommit)({
         repo: review.repo,
         sha: pull.headSha,
+        baseSha: pull.baseSha,
         token: await deps.github.installationToken(review.installationId),
         dir,
       });
@@ -182,12 +188,21 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       model: config.models[profile.model],
       verifyModel: config.models[profile.verifyModel],
       maxCalls: Math.min(profile.maxCalls, config.usage.maxPerRun, left),
+      maxTurns: profile.maxTurns,
       maxInline: profile.maxInline,
       strictness: profile.strictness,
       ignorePaths: settings.ignorePaths,
       rules,
       ...(criteria && { criteria }),
       suppressedKinds,
+      ...(profile.context.mode === 'pack' && {
+        context: {
+          source: (deps.contextSource ?? gitContextSource)({ repoDir: dir, baseSha: pull.baseSha }),
+          maxTokens: profile.context.maxTokens,
+          callersPerSymbol: profile.context.callersPerSymbol,
+          testsPerSymbol: profile.context.testsPerSymbol,
+        },
+      }),
       repoDir: dir,
       previous,
       log,

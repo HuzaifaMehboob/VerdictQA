@@ -1,4 +1,4 @@
-import type { AskClaudeRequest } from '@qa/engine';
+import { MaxTurnsError, type AskClaudeRequest } from '@qa/engine';
 import { describe, expect, it, vi } from 'vitest';
 import {
   chunkFiles,
@@ -14,10 +14,12 @@ import {
   parseReviewAnswer,
   placeFindings,
   prioritizeFiles,
+  READ_ONLY_TOOLS,
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
   reviewPrompt,
+  reviewSystem,
   reviewSalt,
   reviewSection,
   ReviewAnswerError,
@@ -274,27 +276,41 @@ describe('parseReviewAnswer and placeFindings', () => {
     expect(answer.files).toEqual([{ path: 'b.ts', change: 'ok' }]);
   });
 
-  it('prompt asks for a confidence reason and one note per file', () => {
-    const prompt = reviewPrompt({
-      title: 'T',
-      files: gateFiles(parseDiff(DIFF)).files,
-      part: 1,
-      parts: 1,
+  it('keeps the instructions in one system prompt shared by every part, the material in the prompt', async () => {
+    const ask = vi.fn(async (_request: AskClaudeRequest) =>
+      JSON.stringify({ summary: 'Fine.', confidence: 5, findings: [] }),
+    );
+    const files = gateFiles(parseDiff(DIFF)).files;
+    await reviewDiff({
+      diff: DIFF,
+      title: 'Fix tax',
+      ask,
+      model: 'm',
+      repoDir: '.',
+      rules: 'Never log card numbers.',
+      maxChunkChars: Math.max(...files.map((f) => f.numbered.length)),
     });
+    const requests = ask.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.label?.startsWith('review part'));
+    expect(requests.length).toBeGreaterThan(1);
+    expect(new Set(requests.map((r) => r.system)).size).toBe(1);
+    expect(requests[0]!.system).toContain('Never log card numbers.');
+    const prompt = reviewPrompt({ title: 'Fix tax', files: [files[0]!], part: 1, parts: 2 });
+    expect(prompt.startsWith('Pull request: Fix tax')).toBe(true);
+    expect(prompt).toContain('(part 1 of 2)');
+    expect(prompt).not.toContain('Never log card numbers.');
+  });
+
+  it('prompt asks for a confidence reason and one note per file', () => {
+    const prompt = reviewSystem({ parts: 1 });
     expect(prompt).toContain('"confidenceReason"');
     expect(prompt).toContain('"files"');
     expect(prompt).toMatch(/below 5.*no findings.*concrete risk/s);
   });
 
   it('asks for a concrete problem as a finding, not only in the summary or confidence reason', () => {
-    const at = (strictness: 'low' | 'medium' | 'high') =>
-      reviewPrompt({
-        title: 'T',
-        files: gateFiles(parseDiff(DIFF)).files,
-        part: 1,
-        parts: 1,
-        strictness,
-      });
+    const at = (strictness: 'low' | 'medium' | 'high') => reviewSystem({ parts: 1, strictness });
     const rule =
       'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".';
     expect(at('medium')).toContain(rule);
@@ -560,6 +576,28 @@ describe('reviewDiff', () => {
     expect(again.repeated).toBe(1);
   });
 
+  it('gives reviewer and verifier the turn limit, and retries a part once without tools', async () => {
+    const ask = vi
+      .fn<(request: AskClaudeRequest) => Promise<string>>()
+      .mockRejectedValueOnce(new MaxTurnsError('out of turns'))
+      .mockResolvedValueOnce(answer([finding()]))
+      .mockResolvedValueOnce(verdicts(true));
+    await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      maxCalls: 2,
+      maxTurns: 8,
+    });
+    const [first, retry, verify] = ask.mock.calls.map(([request]) => request);
+    expect(first).toMatchObject({ tools: READ_ONLY_TOOLS, maxTurns: 8 });
+    expect(retry!.tools).toBeUndefined();
+    expect(verify).toMatchObject({ label: 'verify', tools: READ_ONLY_TOOLS, maxTurns: 8 });
+  });
+
   it('stays within the call budget, keeping one call for the verifier', async () => {
     const ask = vi
       .fn<(request: AskClaudeRequest) => Promise<string>>()
@@ -600,7 +638,7 @@ describe('reviewDiff', () => {
       maxChunkChars: Math.max(...files.map((f) => f.numbered.length)),
     });
     expect(result.summary).toBe('- Part one.\n- Part two.');
-    expect(ask.mock.calls[0]![0].prompt).toContain('one sentence on the files in this part only');
+    expect(ask.mock.calls[0]![0].system).toContain('one sentence on the files in this part only');
   });
 
   it('retries once on an invalid answer', async () => {
@@ -751,9 +789,11 @@ describe('review settings (week 15)', () => {
       strictness: 'high',
     });
     const [review, verify] = ask.mock.calls.map(([request]) => request.prompt);
-    expect(review).toContain('Team rules for this repository');
-    expect(review).toContain(rules);
-    expect(review).toContain('Also report smaller issues worth a second look as P2.');
+    const reviewSystemPrompt = ask.mock.calls[0]![0].system;
+    expect(reviewSystemPrompt).toContain('Team rules for this repository');
+    expect(reviewSystemPrompt).toContain(rules);
+    expect(reviewSystemPrompt).toContain('Also report smaller issues worth a second look as P2.');
+    expect(review).not.toContain(rules);
     expect(verify).toContain(rules);
   });
 
@@ -844,7 +884,7 @@ describe('team feedback and criteria (week 16)', () => {
       repoDir: '.',
       suppressedKinds: ['missing-await'],
     });
-    expect(ask.mock.calls[0]![0].prompt).toContain(
+    expect(ask.mock.calls[0]![0].system).toContain(
       'report them only as P0, and do not report a smaller problem of these kinds under another kind: missing-await.',
     );
     expect(result.inline.map((f) => [f.severity, f.kind])).toEqual([
@@ -934,7 +974,7 @@ describe('team feedback and criteria (week 16)', () => {
   it('asks nothing about criteria when the PR has no ticket', async () => {
     const ask = vi.fn(async (_request: AskClaudeRequest) => reply([]));
     const result = await reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' });
-    expect(ask.mock.calls[0]![0].prompt).not.toContain('"criteria"');
+    expect(ask.mock.calls[0]![0].system).not.toContain('"criteria"');
     expect(result.criteria).toBeUndefined();
   });
 

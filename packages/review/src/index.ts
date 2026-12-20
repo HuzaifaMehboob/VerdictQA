@@ -46,7 +46,14 @@ export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
 export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
-export { READ_ONLY_TOOLS, REVIEW_SYSTEM, reviewPrompt, RULES_LIMIT, rulesSection } from './prompt';
+export {
+  READ_ONLY_TOOLS,
+  REVIEW_SYSTEM,
+  reviewPrompt,
+  reviewSystem,
+  RULES_LIMIT,
+  rulesSection,
+} from './prompt';
 export type { CriterionRef } from './prompt';
 export { alreadyReviewed, DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
 export type { ReviewDiffOptions, ReviewResult } from './review';
@@ -69,6 +76,7 @@ export {
   scoreRisk,
 } from './level';
 export type {
+  ContextProfile,
   LevelProfile,
   LevelRequest,
   LevelSettings,
@@ -91,3 +99,8 @@ export {
   withNotes,
 } from './overview';
 export type { ChangeRow, Diagram, StoredOverview } from './overview';
+export { citedCode, planContextParts, splitLargeFile, touchedRanges } from './context';
+export type { ReviewContextOptions, ReviewPart } from './context';
+export { gitCodeSearch, gitContextSource, gitRepoReader } from './git-source';
+export type { GitSourceOptions } from './git-source';
+export type { ContextReport, ContextSource } from '@qa/context';
