@@ -22,6 +22,16 @@ export interface LevelProfile {
   maxCalls: number;
   /** Most model turns per call with tools; a call that runs out is retried once without tools. */
   maxTurns: number;
+  /** The context pack (Phase 1): off until the eval shows it helps. */
+  context: ContextProfile;
+}
+
+export interface ContextProfile {
+  mode: 'off' | 'pack';
+  /** Tokens per reviewer call for the diff and the packed context together. */
+  maxTokens: number;
+  callersPerSymbol: number;
+  testsPerSymbol: number;
 }
 
 export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
@@ -32,6 +42,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     maxInline: 3,
     maxCalls: 2,
     maxTurns: 8,
+    context: { mode: 'off', maxTokens: 20_000, callersPerSymbol: 2, testsPerSymbol: 1 },
   },
   medium: {
     model: 'repair',
@@ -40,6 +51,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     maxInline: 10,
     maxCalls: 10,
     maxTurns: 16,
+    context: { mode: 'off', maxTokens: 40_000, callersPerSymbol: 4, testsPerSymbol: 2 },
   },
   high: {
     model: 'repair',
@@ -48,6 +60,7 @@ export const LEVEL_PROFILES: Record<Level, LevelProfile> = {
     maxInline: 50,
     maxCalls: 25,
     maxTurns: 30,
+    context: { mode: 'off', maxTokens: 70_000, callersPerSymbol: 6, testsPerSymbol: 3 },
   },
 };
 

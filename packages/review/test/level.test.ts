@@ -32,6 +32,7 @@ describe('LEVEL_PROFILES', () => {
         maxInline: 3,
         maxCalls: 2,
         maxTurns: 8,
+        context: { mode: 'off', maxTokens: 20_000, callersPerSymbol: 2, testsPerSymbol: 1 },
       },
       medium: {
         model: 'repair',
@@ -40,6 +41,7 @@ describe('LEVEL_PROFILES', () => {
         maxInline: 10,
         maxCalls: 10,
         maxTurns: 16,
+        context: { mode: 'off', maxTokens: 40_000, callersPerSymbol: 4, testsPerSymbol: 2 },
       },
       high: {
         model: 'repair',
@@ -48,6 +50,7 @@ describe('LEVEL_PROFILES', () => {
         maxInline: 50,
         maxCalls: 25,
         maxTurns: 30,
+        context: { mode: 'off', maxTokens: 70_000, callersPerSymbol: 6, testsPerSymbol: 3 },
       },
     });
   });
