@@ -101,6 +101,6 @@ export {
 export type { ChangeRow, Diagram, StoredOverview } from './overview';
 export { citedCode, planContextParts, splitLargeFile, touchedRanges } from './context';
 export type { ReviewContextOptions, ReviewPart } from './context';
-export { gitCodeSearch, gitContextSource, gitRepoReader } from './git-source';
+export { gitCodeSearch, gitContextSource, gitHistory, gitRepoReader } from './git-source';
 export type { GitSourceOptions } from './git-source';
 export type { ContextReport, ContextSource } from '@qa/context';

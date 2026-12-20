@@ -85,5 +85,13 @@ export const runProcess: ProcessRunner = (command, args, { cwd, input, env, time
       resolve({ code, stdout, stderr });
     });
 
+    // A child that exits without reading its input (git often does) closes the pipe:
+    // writing then fails with EPIPE. That is not a failure of the run, which 'close'
+    // reports; any other stdin error is.
+    child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EPIPE') return;
+      clearTimeout(timer);
+      reject(error);
+    });
     child.stdin.end(input ?? '', 'utf8');
   });

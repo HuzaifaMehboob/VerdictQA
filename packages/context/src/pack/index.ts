@@ -17,6 +17,8 @@ export type { ContextItem, ItemKind } from './items.js';
 export { packContext } from './packer.js';
 export type { PackedContext } from './packer.js';
 export type { CodeSearch, ContextSource, RepoReader, SearchHit } from './ports.js';
+export { coChangeHints, renderCoChange } from './co-change.js';
+export type { CoChangeHint, CoChangeOptions } from './co-change.js';
 export { renderContext } from './render.js';
 export { AROUND_LINES, MAX_SNIPPET_LINES, snippetRange } from './snippet-range.js';
 export { isTestPath } from './test-paths.js';

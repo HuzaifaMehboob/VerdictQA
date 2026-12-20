@@ -1,5 +1,7 @@
 import {
   buildReviewContext,
+  coChangeHints,
+  renderCoChange,
   type ChangedFile,
   type ContextReport,
   type ContextSource,
@@ -17,6 +19,8 @@ export interface ReviewContextOptions {
   testsPerSymbol: number;
   /** Tokens for the repo map in the system prompt (indexed sources only); 0: none. */
   repoMapTokens?: number;
+  /** Recent commits of the base (files each changed), for co-change hints; none: no hints. */
+  history?: () => Promise<string[][]>;
 }
 
 /** One reviewer call: its files (a large file may be one of several pieces) and its packed context. */
@@ -84,7 +88,7 @@ export async function planContextParts(
   files: DiffFile[],
   options: ReviewContextOptions,
   maxChunkChars: number,
-): Promise<{ parts: ReviewPart[]; repoMap: string; report: ContextReport }> {
+): Promise<{ parts: ReviewPart[]; repoMap: string; coChange: string; report: ContextReport }> {
   const changed: ChangedFile[] = files.map((file) => ({
     path: file.path,
     ...(file.oldPath && { oldPath: file.oldPath }),
@@ -112,7 +116,15 @@ export async function planContextParts(
       context: rendered,
     }));
   });
-  return { parts, repoMap, report };
+  const coChange = options.history
+    ? renderCoChange(
+        coChangeHints(
+          await options.history().catch(() => []),
+          files.map((file) => file.path),
+        ),
+      )
+    : '';
+  return { parts, repoMap, coChange, report };
 }
 
 /** Most cited lines shown to the verifier per finding, and in all. */

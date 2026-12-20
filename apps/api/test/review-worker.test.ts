@@ -955,6 +955,34 @@ describe('checkoutCommit', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('fetches the base history without file contents when asked, and ignores a failure', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
+    const run = vi.fn<ProcessRunner>(async (_cmd, args) =>
+      args.includes('--filter=blob:none')
+        ? { code: 1, stdout: '', stderr: 'filter not allowed' }
+        : { code: 0, stdout: '', stderr: '' },
+    );
+    await checkoutCommit({
+      repo: REPO,
+      sha: SHA,
+      baseSha: BASE,
+      token: 't',
+      dir,
+      run,
+      historyDepth: 300,
+    });
+    expect(run.mock.calls[3]![1]).toEqual([
+      'fetch',
+      '-q',
+      '--filter=blob:none',
+      '--depth',
+      '300',
+      'https://github.com/acme/shop.git',
+      BASE,
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('reports a failed fetch without the token', async () => {
     const run = vi.fn<ProcessRunner>(async (_cmd, args) =>
       args.includes('fetch')
