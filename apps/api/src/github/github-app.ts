@@ -23,6 +23,11 @@ export interface GitHubPort {
   downloadDir(target: PrTarget, dir: string, dest: string): Promise<string[]>;
   /** The PR's title, description and head commit (for a code review). */
   getPullRequest(target: PullTarget): Promise<PullRequestInfo>;
+  /**
+   * The commit the PR branched from: what GitHub's PR diff compares the head to.
+   * It is older than `baseSha` when the base branch has moved on since.
+   */
+  mergeBase(target: PullTarget, base: string, head: string): Promise<string>;
   /** The PR's unified diff, exactly as GitHub shows it. */
   getPullDiff(target: PullTarget): Promise<string>;
   /** One text file at the commit, or undefined when it does not exist (e.g. .verdictqa/rules.md). */
@@ -161,6 +166,18 @@ export function createGitHub({
         branch: data.head.ref,
         labels: data.labels.map((label) => label.name),
       };
+    },
+
+    async mergeBase({ repo, installationId }, base, head) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      const { data } = await octokit.request('GET /repos/{owner}/{repo}/compare/{basehead}', {
+        owner,
+        repo: name,
+        basehead: `${base}...${head}`,
+        per_page: 1,
+      });
+      return data.merge_base_commit.sha;
     },
 
     async getPullDiff({ repo, pr, installationId }) {

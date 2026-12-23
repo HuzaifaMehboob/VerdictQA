@@ -175,14 +175,19 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
     const toReview = gated.filter(
       (file) => !alreadyReviewed(file, previous.fileHashes?.[file.path], rules, profile.strictness),
     );
+    const packed = profile.context.mode === 'pack';
+    // The pack compares old and new code, so its base is where the PR branched off, as
+    // in the diff: against the branch's tip, others' newer changes look like the PR's own.
+    const contextBase =
+      packed && toReview.length > 0 ? await mergeBaseOf(review, pull, deps) : pull.baseSha;
     if (toReview.length > 0) {
       await (deps.checkout ?? checkoutCommit)({
         repo: review.repo,
         sha: pull.headSha,
-        baseSha: pull.baseSha,
+        baseSha: contextBase,
         token: await deps.github.installationToken(review.installationId),
         dir,
-        ...(profile.context.mode === 'pack' && { historyDepth: profile.context.historyCommits }),
+        ...(packed && { historyDepth: profile.context.historyCommits }),
       });
       log(`review ${review.id}: checked out ${pull.headSha.slice(0, 7)}`);
     }
@@ -202,11 +207,11 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       rules,
       ...(criteria && { criteria }),
       suppressedKinds,
-      ...(profile.context.mode === 'pack' && {
+      ...(packed && {
         context: {
           ...(await (deps.contextSource ?? reviewContextSource)({
             repoDir: dir,
-            baseSha: pull.baseSha,
+            baseSha: contextBase,
             repo: review.repo,
             installationId: review.installationId,
             changedPaths: gated.map((file) => file.path),
@@ -221,7 +226,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
             history: () =>
               gitHistory({
                 repoDir: dir,
-                baseSha: pull.baseSha,
+                baseSha: contextBase,
                 commits: profile.context.historyCommits,
               }),
           }),
@@ -287,6 +292,22 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
     return reviewUrl;
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The commit the PR branched from; the base branch's tip when GitHub cannot say. */
+async function mergeBaseOf(
+  review: Review,
+  pull: PullRequestInfo,
+  deps: ReviewDeps,
+): Promise<string> {
+  try {
+    return await deps.github.mergeBase(review, pull.baseSha, pull.headSha);
+  } catch (error) {
+    deps.log?.(
+      `review ${review.id}: no merge base, using the base branch: ${(error as Error).message}`,
+    );
+    return pull.baseSha;
   }
 }
 
