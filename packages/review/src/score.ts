@@ -20,20 +20,55 @@ const matches = (old: PostedFinding, finding: { path: string; line: number; titl
   old.path === finding.path && (old.line === finding.line || sameTitle(old.title, finding.title));
 
 /**
- * The PR's open findings: this run's fresh and repeated ones, plus the last
- * review's open ones on `carryPaths`, the files still in the PR that this run
- * did not re-review (`stored`; every posted finding when the last review
- * stored none). Anything on a re-reviewed file that was not reported again, or
- * on a file that left the PR, counts as resolved.
+ * The last review's open findings on `paths` (`stored`; every posted finding
+ * when the last review stored none), without kinds the team turned off since.
+ */
+export function earlierFindings(input: {
+  previous: PostedFinding[];
+  stored?: StoredOpenFinding[];
+  paths: Set<string>;
+  suppressedKinds?: string[];
+}): OpenFinding[] {
+  const known: PostedFinding[] = input.stored
+    ? input.stored.map((old) => ({
+        ...old,
+        commentId: input.previous.find(
+          (p) => p.path === old.path && p.line === old.line && sameTitle(p.title, old.title),
+        )?.commentId,
+      }))
+    : input.previous;
+  return known.flatMap((old) => {
+    if (!old.severity || !input.paths.has(old.path)) return [];
+    const kind = (old.kind ?? 'other') as Finding['kind'];
+    if (turnedOff({ severity: old.severity, kind }, input.suppressedKinds ?? [])) return [];
+    return [
+      {
+        path: old.path,
+        line: old.line,
+        severity: old.severity,
+        title: old.title,
+        body: old.body ?? '',
+        kind,
+        inline: old.inline ?? false,
+        commentId: old.commentId,
+        earlier: true,
+      },
+    ];
+  });
+}
+
+/**
+ * The PR's open findings: this run's fresh and repeated ones, plus `earlier`,
+ * the last review's open ones that nothing showed to be fixed. A reviewer that
+ * does not mention a bug again has not fixed it, so silence never closes one:
+ * only the verifier's word does, or its file leaving the PR.
  */
 export function openFindings(input: {
   fresh: Finding[];
   inline: Finding[];
   repeated: Finding[];
   previous: PostedFinding[];
-  stored?: StoredOpenFinding[];
-  carryPaths: Set<string>;
-  suppressedKinds?: string[];
+  earlier: OpenFinding[];
 }): OpenFinding[] {
   const result: OpenFinding[] = [];
   const add = (finding: OpenFinding) => {
@@ -49,29 +84,9 @@ export function openFindings(input: {
     const old = input.previous.find((p) => matches(p, finding));
     add({ ...finding, inline: old?.inline ?? false, commentId: old?.commentId, earlier: true });
   }
-  const carried = input.stored
-    ? input.stored.map((old) => ({
-        ...old,
-        commentId: input.previous.find(
-          (p) => p.path === old.path && p.line === old.line && sameTitle(p.title, old.title),
-        )?.commentId,
-      }))
-    : input.previous;
-  for (const old of carried) {
-    if (!old.severity || !input.carryPaths.has(old.path)) continue;
-    const kind = (old.kind ?? 'other') as Finding['kind'];
-    if (turnedOff({ severity: old.severity, kind }, input.suppressedKinds ?? [])) continue;
-    add({
-      path: old.path,
-      line: old.line,
-      severity: old.severity,
-      title: old.title,
-      body: old.body ?? '',
-      kind,
-      inline: old.inline ?? false,
-      commentId: old.commentId,
-      earlier: true,
-    });
+  for (const old of input.earlier) {
+    // Reported again this run, perhaps on another line: listed once, as repeated.
+    if (!input.repeated.some((finding) => matches(old, finding))) add(old);
   }
   return result.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
 }

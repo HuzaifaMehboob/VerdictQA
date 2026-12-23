@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { ContextReport } from '@qa/context';
 import { askValidated, retryWithoutTools, type Ask } from '@qa/engine';
-import { citedCode, planContextParts, type ReviewContextOptions, type ReviewPart } from './context';
+import {
+  citedCode,
+  planContextParts,
+  splitLargeFile,
+  type ReviewContextOptions,
+  type ReviewPart,
+} from './context';
 import { diffHash, parseDiff, type DiffFile } from './diff';
 import {
   DEFAULT_MAX_INLINE,
@@ -33,7 +39,13 @@ import {
   type StoredOverview,
 } from './overview';
 import { READ_ONLY_TOOLS, reviewPrompt, reviewSystem, type CriterionRef } from './prompt';
-import { openFindings, scoreConfidence, type OpenFinding, type StoredOpenFinding } from './score';
+import {
+  earlierFindings,
+  openFindings,
+  scoreConfidence,
+  type OpenFinding,
+  type StoredOpenFinding,
+} from './score';
 import { verifyFindings } from './verify';
 
 /** About 15k tokens of numbered diff per model call. */
@@ -94,12 +106,14 @@ export interface ReviewResult {
   /** The lowest confidence any part gave, capped by open findings; missing when no call was made. */
   confidence?: number;
   confidenceReason?: string;
-  /** Findings still open on the whole PR: this run's, plus earlier ones on unchanged files. */
+  /** Findings still open on the whole PR: this run's, plus earlier ones nothing showed to be fixed. */
   open: OpenFinding[];
   /** The whole PR's overview (the model's, or the fallback); missing when no call was made. */
   overview?: StoredOverview;
   inline: Finding[];
   general: Finding[];
+  /** Earlier findings the verifier saw fixed in this run. */
+  fixed: number;
   /** How many findings the verifier rejected, and how many were already posted. */
   rejected: number;
   repeated: number;
@@ -119,8 +133,10 @@ export interface ReviewResult {
  * files not worth a call and files unchanged since the last review are left
  * out, the rest is split into chunks within the call budget, each chunk is
  * reviewed (one retry on an invalid answer), a verifier drops findings it
- * cannot confirm, findings already posted are dropped, and what is left is
- * placed inline (P0/P1 on diff lines, up to the cap) or in the summary.
+ * cannot confirm and says which earlier ones are fixed, findings already
+ * posted are dropped, and what is left is placed inline (P0/P1 on diff lines,
+ * up to the cap) or in the summary. A part that fails is tried once more;
+ * failing again, its files are listed as not reviewed and the rest is posted.
  * Makes no call when nothing changed.
  */
 export async function reviewDiff({
@@ -171,16 +187,9 @@ export async function reviewDiff({
   // Keep a call for the verifier only when the budget leaves one for the review too.
   const reviewCalls = Math.max(1, maxCalls - (verifyModel && maxCalls >= 2 ? 1 : 0));
   const chunks = allChunks.slice(0, reviewCalls);
-  const overBudget = allChunks
-    .slice(reviewCalls)
-    .flatMap((part) => part.files)
-    .map((file) => ({ path: file.path, reason: "over this review's call budget" }));
-  const skipped = [...gated.skipped, ...styled.skipped, ...planned.skipped, ...overBudget];
-  // A large file split into pieces is still one reviewed file.
-  const reviewedPaths = new Set(chunks.flatMap((part) => part.files.map((file) => file.path)));
-  const reviewed = styled.files.filter((file) => reviewedPaths.has(file.path));
+  const overBudget = allChunks.slice(reviewCalls);
   log(
-    `review: ${reviewed.length} file(s) in ${chunks.length} part(s), ${unchanged.length} unchanged, ${skipped.length} skipped`,
+    `review: ${changed.length} file(s) to review in ${chunks.length} part(s), ${unchanged.length} unchanged, ${overBudget.length} part(s) over the call budget`,
   );
 
   const summaries: string[] = [];
@@ -207,7 +216,8 @@ export async function reviewDiff({
   });
   // Reviewer and verifier calls use tools: past the turn limit they are retried once without them.
   const toolAsk = maxTurns ? retryWithoutTools(ask, log) : ask;
-  for (const [index, { files, context: packed }] of chunks.entries()) {
+  const reviewPart = async (index: number) => {
+    const { files, context: packed } = chunks[index]!;
     const label = chunks.length > 1 ? `review part ${index + 1}/${chunks.length}` : 'review';
     await step(`Reviewing part ${index + 1} of ${chunks.length}`);
     const answer = await askValidated({
@@ -248,46 +258,107 @@ export async function reviewDiff({
       const seen = coverage.get(item.id);
       if (!seen || (!seen.touched && item.touched)) coverage.set(item.id, item);
     }
-  }
+  };
 
-  const verifierRan = Boolean(verifyModel) && chunks.length < maxCalls && found.length > 0;
-  if (verifierRan) await step('Verifying findings');
-  const verified =
-    verifyModel && chunks.length < maxCalls
-      ? await verifyFindings({
-          ask: toolAsk,
-          model: verifyModel,
-          maxTurns,
-          findings: found,
-          files: reviewed,
-          repoDir,
-          ...(context && { cited: await citedCode(found, context.source) }),
-          ...(context?.mcpServers && { mcpServers: context.mcpServers }),
-          rules,
-          suppressedKinds,
-        })
-      : { confirmed: found, rejected: [] };
-  const allowed = verified.confirmed.filter((finding) => !turnedOff(finding, suppressedKinds));
-  const { fresh, repeated } = dropPosted(allowed, previous.findings ?? []);
-  const placed = placeFindings(fresh, reviewed, maxInline, strictness);
-  // Earlier findings stay open on every file still in the PR that this run did
-  // not re-review: unchanged, or skipped (className-only, too large, over budget).
+  // One part's failure must not throw away what the others found and cost.
+  let calls = 0;
+  let lastError: unknown;
+  const attempt = async (indexes: number[]): Promise<number[]> => {
+    const failed: number[] = [];
+    for (const index of indexes) {
+      if (calls >= reviewCalls) {
+        failed.push(index);
+        continue;
+      }
+      calls++;
+      try {
+        await reviewPart(index);
+      } catch (error) {
+        lastError = error;
+        failed.push(index);
+        log(
+          `review part ${index + 1}/${chunks.length} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    return failed;
+  };
+  let failed = await attempt([...chunks.keys()]);
+  // Nothing worked: the whole review fails, and the queue retries it later.
+  if (chunks.length > 0 && failed.length === chunks.length) throw lastError;
+  if (failed.length > 0) failed = await attempt(failed);
+
+  // A large file split into pieces is still one reviewed file, but only a file whose every
+  // piece was read is remembered as reviewed: the next review comes back to the others.
+  const missed = new Map<string, string>();
+  for (const part of overBudget) {
+    for (const file of part.files) missed.set(file.path, "over this review's call budget");
+  }
+  for (const index of failed) {
+    for (const file of chunks[index]!.files) missed.set(file.path, 'its part of the review failed');
+  }
+  for (const file of planned.skipped) missed.set(file.path, file.reason);
+  const reviewedPaths = new Set(
+    chunks.flatMap((part, index) =>
+      failed.includes(index) ? [] : part.files.map((file) => file.path),
+    ),
+  );
+  const reviewed = styled.files.filter((file) => reviewedPaths.has(file.path));
+  const skipped = [
+    ...gated.skipped,
+    ...styled.skipped,
+    ...[...missed].map(([path, reason]) => ({
+      path,
+      reason: reviewedPaths.has(path) ? `only partly reviewed: ${reason}` : reason,
+    })),
+  ];
+
+  // The last review's open findings, on every file still in the PR. Files read again
+  // this run may hold a fix, so the verifier looks; the others cannot have changed state.
   const deleted = new Set(
     gated.skipped.filter((file) => file.reason === 'deleted').map((file) => file.path),
   );
-  const carryPaths = new Set(
-    [...unchanged.map((file) => file.path), ...skipped.map((file) => file.path)].filter(
-      (path) => !deleted.has(path),
+  const earlier = earlierFindings({
+    previous: previous.findings ?? [],
+    stored: previous.overview?.open,
+    paths: new Set(
+      [...reviewedPaths, ...[...unchanged, ...skipped].map((file) => file.path)].filter(
+        (path) => !deleted.has(path),
+      ),
     ),
-  );
+    suppressedKinds,
+  });
+  const recheck = earlier.filter((finding) => reviewedPaths.has(finding.path));
+
+  const verifierRan =
+    verifyModel !== undefined && calls < maxCalls && (found.length > 0 || recheck.length > 0);
+  if (verifierRan) await step('Verifying findings');
+  const verified = verifierRan
+    ? await verifyFindings({
+        ask: toolAsk,
+        model: verifyModel,
+        maxTurns,
+        findings: found,
+        earlier: recheck,
+        files: reviewed,
+        repoDir,
+        ...(context && { cited: await citedCode(found, context.source) }),
+        ...(context?.mcpServers && { mcpServers: context.mcpServers }),
+        rules,
+        suppressedKinds,
+        log,
+      })
+    : { confirmed: found, rejected: [], fixed: new Set<number>() };
+  const fixed = new Set(recheck.filter((_, index) => verified.fixed.has(index)));
+  const allowed = verified.confirmed.filter((finding) => !turnedOff(finding, suppressedKinds));
+  const { fresh, repeated } = dropPosted(allowed, previous.findings ?? []);
+  const placed = placeFindings(fresh, reviewed, maxInline, strictness);
   const open = openFindings({
     fresh,
     inline: placed.inline,
     repeated,
     previous: previous.findings ?? [],
-    stored: previous.overview?.open,
-    carryPaths,
-    suppressedKinds,
+    earlier: earlier.filter((finding) => !fixed.has(finding)),
   });
   const score = scoreConfidence(parts, open);
 
@@ -299,7 +370,7 @@ export async function reviewDiff({
           ask,
           model: verifyModel ?? model,
           // The overview gets a call only when the review parts and the verifier left one.
-          run: chunks.length + (verifierRan ? 1 : 0) < maxCalls,
+          run: calls + (verifierRan ? 1 : 0) < maxCalls,
           title,
           description,
           files: covered,
@@ -322,6 +393,7 @@ export async function reviewDiff({
     ...placed,
     open,
     ...(overview && { overview }),
+    fixed: fixed.size,
     rejected: verified.rejected.length,
     repeated: repeated.length,
     suppressed: verified.confirmed.length - allowed.length,
@@ -333,7 +405,11 @@ export async function reviewDiff({
           (item) => coverage.get(item.id) ?? { id: item.id, touched: false, note: 'not reviewed' },
         ),
       }),
-    fileHashes: Object.fromEntries(covered.map((file) => [file.path, hashes.get(file.path)!])),
+    fileHashes: Object.fromEntries(
+      covered
+        .filter((file) => !missed.has(file.path))
+        .map((file) => [file.path, hashes.get(file.path)!]),
+    ),
     ...(planned.report && { context: planned.report }),
   };
 }
@@ -348,9 +424,13 @@ interface Plan {
   report?: ContextReport;
 }
 
-/** Without the context pack: files in order, cut into chunks; a file over the limit is skipped. */
+/**
+ * Without the context pack: files in order, cut into chunks, a large one in pieces.
+ * Only a file with a single line over the limit is skipped.
+ */
 function planPlain(files: DiffFile[], maxChunkChars: number): Plan {
-  const { chunks, skipped } = chunkFiles(files, maxChunkChars);
+  const pieces = files.flatMap((file) => splitLargeFile(file, maxChunkChars));
+  const { chunks, skipped } = chunkFiles(pieces, maxChunkChars);
   return { parts: chunks.map((chunk) => ({ files: chunk, context: '' })), skipped };
 }
 

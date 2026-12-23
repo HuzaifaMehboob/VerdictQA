@@ -85,7 +85,7 @@ export type {
   Resolution,
   RiskScore,
 } from './level';
-export { openFindings, scoreConfidence } from './score';
+export { earlierFindings, openFindings, scoreConfidence } from './score';
 export type { OpenFinding, StoredOpenFinding } from './score';
 export {
   fallbackOverview,
