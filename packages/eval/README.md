@@ -68,6 +68,31 @@ CodeRabbit and Graphite.
 
 Show the list to the maintainer before the baseline: it decides what the baseline measures.
 
+## Comparing the flows: `bench`
+
+One command answers the question "does the code graph help?":
+
+```sh
+npm run eval -w @qa/eval -- describe                             # once: PR descriptions, with gh, no model calls
+npm run eval -w @qa/eval -- bench --name graph-1 --repo calcom   # prints the call ceiling and stops
+npm run eval -w @qa/eval -- bench --name graph-1 --repo calcom --yes
+```
+
+It runs every flow over the same PRs twice, has a judge model read the findings, and writes
+`results/bench-<name>/summary.md`: recall, spread between passes, findings, cost and time per review.
+
+- **It can stop and go on.** Every PR is saved as it finishes. After two failed reviews in a row (no
+  login, a usage limit) it stops; the same command goes on from there. A bench belongs to one commit,
+  one set of models and one list of PRs, and refuses to continue with another.
+- **A gain counts only above the noise:** the widest gap between two passes of one flow, and never
+  less than one bug. With 10 PRs, one bug is 10 points of recall, so small gains need more PRs.
+- **Check the judge** in the `.judge.csv` files (column `agree` is for you) before trusting recall.
+- **Precision** needs labels: fill `valid` in the `.labels.csv` files and run the same command again.
+  It makes no model calls then.
+
+The `holdout` entries are for final results only. Tune prompts and models on `--split tune`.
+All Cal.com entries are in `tune`, since they are the only ones the graph can parse today.
+
 ## Running
 
 Needs `gh` logged in (for the diff) and `git` (a shallow fetch of the head and base commits). Private
@@ -82,8 +107,10 @@ npm run eval -w @qa/eval -- run --flow review --level medium --pilot
 npm run eval -w @qa/eval -- run --flow review --level medium --pilot --yes
 ```
 
-- `--flow review` is today's review; `--flow review-pack` adds the Phase 1 context pack (changed
-  signatures, callers, types and tests in the prompt). Compare the two with `compare`; each entry
+- `--flow review` is today's review. `--flow review-pack` adds the context pack (changed signatures,
+  callers, types and tests in the prompt) from text search. `--flow review-graph` takes it from the
+  code graph and gives the reviewer the graph tools: what a PR gets once a level turns the pack on.
+  All three use the level's own limits, as the worker does. Compare the two with `compare`; each entry
   of a `review-pack` run also records the pack's report (`context`).
 - `--pilot` runs only the pilot entries; `--limit N` the first N scored entries. Smoke entries
   are always added.
@@ -104,7 +131,9 @@ npm run eval -w @qa/eval -- score results/a.json results/b.json --labels results
 ```
 
 - Several results files are merged by entry id (a later file wins) and saved as a `-merged` run.
-- A bug counts as found when a verified finding is on its file within 5 lines of its range.
+- **Recall by location**: a verified finding is on the bug's file within 5 lines of its range. It
+  says nothing about what the finding is about.
+- **Recall by the judge** (`bench` only): a finding describes the same problem as the bug.
 - **Precision** comes only from labels. Open the `.labels.csv` (a fixed random pick of up to 30
   verified findings, the same on every run) and fill `valid` with `yes` or `no` after checking
   each finding against the code. Rows left empty are not counted.

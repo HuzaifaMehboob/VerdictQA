@@ -45,11 +45,19 @@ export function scoreTable(
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
   const rows: [string, string][] = [
     ['Entries (scored, ran)', `${s.entries} (${s.failed} failed, ${s.unavailable} unavailable)`],
-    ['Recall', `${pct(s.recall)} (${s.bugsFound}/${s.bugsTotal})`],
+    [
+      'Recall, by the judge',
+      s.byMeaning
+        ? `${pct(s.byMeaning.recall)} (${s.byMeaning.bugsFound}/${s.bugsTotal})`
+        : 'not judged',
+    ],
+    ['Recall, by location only', `${pct(s.recall)} (${s.bugsFound}/${s.bugsTotal})`],
+    ['Findings per review', s.findingsPerReview.toFixed(1)],
     [
       'Precision',
       s.precision === undefined ? 'not labelled' : `${pct(s.precision)} (${s.labelled} labelled)`,
     ],
+    ['Cost (list price)', `$${s.costUsd.toFixed(2)}`],
     ['Input tokens', String(s.tokens.input)],
     ['Cache read tokens', String(s.tokens.cacheRead)],
     ['Cache creation tokens', String(s.tokens.cacheCreation)],
@@ -119,7 +127,7 @@ export function readLabels(csv: string): Map<string, boolean> {
   return labels;
 }
 
-function csvField(value: string): string {
+export function csvField(value: string): string {
   const flat = value.replace(/\s*\n\s*/g, ' ');
   return /[",]/.test(flat) ? `"${flat.replaceAll('"', '""')}"` : flat;
 }

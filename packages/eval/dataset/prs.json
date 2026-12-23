@@ -233,6 +233,7 @@
     "description": "",
     "baseSha": "19c92a4345beecc750245775de2b3ab9f4f59473",
     "headSha": "f9919d789416dd32549d7bb9e238d5df55d5265a",
+    "holdout": true,
     "bugs": [
       {
         "path": "src/sentry/integrations/services/assignment_source.py",
@@ -251,6 +252,7 @@
     "description": "",
     "baseSha": "5fc9f67c1bd6a50d6c6eb3270b1e6fb7938c5865",
     "headSha": "c3b32a7babfcf62b91553388bcd9e9fbfd30a690",
+    "holdout": true,
     "bugs": [
       {
         "path": "src/sentry/monitors/logic/incident_occurrence.py",
@@ -269,6 +271,7 @@
     "description": "",
     "baseSha": "5c94383dd49b567fb086ad594b40af066f426858",
     "headSha": "33f4fddf64465f75308957c4431e56fd0443eca3",
+    "holdout": true,
     "bugs": [
       {
         "path": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
@@ -287,6 +290,7 @@
     "description": "",
     "baseSha": "7249010ca8fea2bbc9ae58e7352861c2d17c2ef2",
     "headSha": "de60b7fb01a1df4ecca82cc842a8b5fb16d92794",
+    "holdout": true,
     "bugs": [
       {
         "path": "src/sentry/workflow_engine/processors/detector.py",
@@ -503,6 +507,7 @@
     "description": "",
     "baseSha": "acdb0e151c9a2abd6e691353de6cc515d316ee76",
     "headSha": "3e6d620d2c1d1f6c10611fba8b0ee062d6fb2a68",
+    "holdout": true,
     "bugs": [
       {
         "path": "public/app/features/alerting/unified/rule-list/GrafanaGroupLoader.tsx",
@@ -521,6 +526,7 @@
     "description": "",
     "baseSha": "5e3a5b355ef7478d7be86923749e25aebef5226a",
     "headSha": "67b74e1e8a7d26d24617b7313b90fa4649138318",
+    "holdout": true,
     "bugs": [
       {
         "path": "pkg/apiserver/rest/dualwriter_mode3.go",
@@ -539,6 +545,7 @@
     "description": "",
     "baseSha": "f84c8f685310cc41b52831c130e700a01b225b58",
     "headSha": "81c45bfe449584dc7ff50e4fabd5d0c6568999b5",
+    "holdout": true,
     "bugs": [
       {
         "path": "pkg/services/annotations/annotationsimpl/xorm_store.go",
@@ -557,6 +564,7 @@
     "description": "",
     "baseSha": "871af07203177ce59a24e742107119409274f48a",
     "headSha": "d762a9643618a6ba7c43da27374bd9ffc80889ce",
+    "holdout": true,
     "bugs": [
       {
         "path": "pkg/storage/unified/search/bleve.go",
@@ -647,6 +655,7 @@
     "description": "",
     "baseSha": "7a8d18122aea42278332120093d5cefce9748356",
     "headSha": "679f44692dbc288bedc8f1535071c8467dbaf70c",
+    "holdout": true,
     "bugs": [
       {
         "path": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
@@ -665,6 +674,7 @@
     "description": "",
     "baseSha": "21d53112849fe55f328f3de2f071989b8763de61",
     "headSha": "5d77e7ea7d431aa0a6b65904457b7471bd050e81",
+    "holdout": true,
     "bugs": [
       {
         "path": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
@@ -683,6 +693,7 @@
     "description": "",
     "baseSha": "a0852eaa2ed19408ecf8ad02652802d00529a085",
     "headSha": "134437a5a7e31472763ffa2ac3cc91030e7ee389",
+    "holdout": true,
     "bugs": [
       {
         "path": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
@@ -701,6 +712,7 @@
     "description": "",
     "baseSha": "e92b825a14800e42f42d5f22ee314e94cf7c4e27",
     "headSha": "332c9b6e4a1288705f173a9b797742859384d1e0",
+    "holdout": true,
     "bugs": [
       {
         "path": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
@@ -791,6 +803,7 @@
     "description": "",
     "baseSha": "7554b5e3c458dc79b591d5e874e79ab10cf30c2f",
     "headSha": "d38c4d5f7443223c81529c22470293771baf9f38",
+    "holdout": true,
     "bugs": [
       {
         "path": "app/assets/stylesheets/common/admin/admin_base.scss",
@@ -809,6 +822,7 @@
     "description": "",
     "baseSha": "4975fc28903a84418f546b2809370f19abf10e08",
     "headSha": "060cda77729cb1c4a827560e09e89a7b22078ba9",
+    "holdout": true,
     "bugs": [
       {
         "path": "app/assets/javascripts/admin/routes/admin_group_route.js",
@@ -827,6 +841,7 @@
     "description": "",
     "baseSha": "728845d008f06828630a632e5c7d67e11bf15deb",
     "headSha": "ecfa17b5a79dfdc91e7a4d50b42ae78a35d0a293",
+    "holdout": true,
     "bugs": [
       {
         "path": "lib/freedom_patches/translate_accelerator.rb",
@@ -845,6 +860,7 @@
     "description": "",
     "baseSha": "913c3d6f636d02b3dd6c2c022ca1af2bec95d752",
     "headSha": "d1c69189f3c90ecf56013a8da904da9bff9a8e19",
+    "holdout": true,
     "bugs": [
       {
         "path": "app/models/embeddable_host.rb",

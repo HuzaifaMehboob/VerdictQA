@@ -13,6 +13,11 @@ export interface RunScore {
   recall: number;
   bugsFound: number;
   bugsTotal: number;
+  /** Bugs a finding really describes, by the judge; missing until every review was judged. */
+  byMeaning?: { bugsFound: number; recall: number };
+  /** Verified findings per ok review: more of them for the same recall means more noise. */
+  findingsPerReview: number;
+  costUsd: number;
   /** Labelled valid / labelled; missing when nothing is labelled. */
   precision?: number;
   labelled: number;
@@ -33,6 +38,10 @@ export interface RunScore {
 }
 
 export type RunSpread = Omit<RunScore, 'smoke'>;
+
+/** Whether the judge has read this review; one with nothing to report needs no judge. */
+export const isJudged = ({ judged, status, findings }: EntryResult) =>
+  judged !== undefined || status === 'failed' || !findings.some((finding) => finding.verified);
 
 /** The id a finding is labelled by: its entry and its place in the entry's findings. */
 export const findingId = (entryId: string, index: number) => `${entryId}#${index}`;
@@ -66,6 +75,10 @@ export function scoreRun(
   const bugsTotal = sum(ran.map(({ entry }) => entry.bugs.length));
   const bugsFound = sum(ran.map(({ entry, result }) => found(entry, result)));
 
+  const meant = sum(
+    ran.map(({ result }) => (result.judged ?? []).filter((index) => index !== null).length),
+  );
+
   const verdicts = ran.flatMap(({ result }) =>
     result.findings.flatMap((_, index) => {
       const valid = labels.get(findingId(result.id, index));
@@ -83,6 +96,14 @@ export function scoreRun(
     recall: bugsTotal ? bugsFound / bugsTotal : 0,
     bugsFound,
     bugsTotal,
+    ...(ran.length > 0 &&
+      ran.every(({ result }) => isJudged(result)) && {
+        byMeaning: { bugsFound: meant, recall: bugsTotal ? meant / bugsTotal : 0 },
+      }),
+    findingsPerReview: ok.length
+      ? sum(ok.map(({ result }) => result.findings.filter((f) => f.verified).length)) / ok.length
+      : 0,
+    costUsd: sum(calls.map((call) => call.costUsd ?? 0)),
     ...(verdicts.length > 0 && {
       precision: verdicts.filter(Boolean).length / verdicts.length,
     }),
@@ -124,6 +145,15 @@ export function compareRuns(a: RunScore, b: RunScore): RunSpread {
     recall: diff(a.recall, b.recall),
     bugsFound: diff(a.bugsFound, b.bugsFound),
     bugsTotal: diff(a.bugsTotal, b.bugsTotal),
+    ...(a.byMeaning &&
+      b.byMeaning && {
+        byMeaning: {
+          bugsFound: diff(a.byMeaning.bugsFound, b.byMeaning.bugsFound),
+          recall: diff(a.byMeaning.recall, b.byMeaning.recall),
+        },
+      }),
+    findingsPerReview: diff(a.findingsPerReview, b.findingsPerReview),
+    costUsd: diff(a.costUsd, b.costUsd),
     ...(a.precision !== undefined &&
       b.precision !== undefined && { precision: diff(a.precision, b.precision) }),
     labelled: diff(a.labelled, b.labelled),

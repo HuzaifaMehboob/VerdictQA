@@ -10,7 +10,12 @@ export class PrUnavailableError extends Error {
   override name = 'PrUnavailableError';
 }
 
-export type FetchPr = (entry: Entry, workDir: string) => Promise<{ diff: string; dir: string }>;
+export type FetchPr = (
+  entry: Entry,
+  workDir: string,
+  /** Base commits whose changed files are needed, for co-change hints; 0: none. */
+  historyDepth?: number,
+) => Promise<{ diff: string; dir: string }>;
 
 /** What GitHub and git say when a repo, PR or commit no longer exists. */
 const GONE =
@@ -55,12 +60,13 @@ export async function githubToken(run: ProcessRunner = runProcess): Promise<stri
 export async function fetchPr(
   entry: Entry,
   workDir: string,
+  historyDepth = 0,
   run: ProcessRunner = runProcess,
 ): Promise<{ diff: string; dir: string }> {
   await mkdir(workDir, { recursive: true });
   const diff = await fetchDiff(entry, workDir, run);
   const dir = path.join(workDir, entry.id);
-  await checkout(entry, dir, run, await githubToken(run));
+  await checkout(entry, dir, historyDepth, run, await githubToken(run));
   return { diff, dir };
 }
 
@@ -86,6 +92,7 @@ async function fetchDiff(entry: Entry, workDir: string, run: ProcessRunner): Pro
 async function checkout(
   entry: Entry,
   dir: string,
+  historyDepth: number,
   run: ProcessRunner,
   token?: string,
 ): Promise<void> {
@@ -95,19 +102,30 @@ async function checkout(
     check(output, `git ${args[0]} for ${entry.id}`, token);
     return output.stdout.trim();
   };
-  if (existsSync(path.join(dir, '.git'))) {
-    const head = await git(['rev-parse', 'HEAD']).catch(() => '');
-    if (head === entry.headSha) return;
-    await rm(dir, { recursive: true, force: true });
-  }
-  await mkdir(dir, { recursive: true });
-  await git(['init', '-q']);
-  // As in the worker's checkout: a PR's symlinks must not lead out of it.
-  await git(['config', 'core.symlinks', 'false']);
-  // Base too, so the review-pack flow can read old versions with `git show`.
   const url = `https://github.com/${entry.repo}.git`;
-  await git(['fetch', '-q', '--depth', '1', url, entry.headSha, entry.baseSha]);
-  await git(['checkout', '-q', entry.headSha]);
+  const reusable = async () => {
+    if (!existsSync(path.join(dir, '.git'))) return false;
+    const head = await git(['rev-parse', 'HEAD']).catch(() => '');
+    // Checkouts made before symlinks were turned off are not reused.
+    const links = await git(['config', 'core.symlinks']).catch(() => '');
+    return head === entry.headSha && links === 'false';
+  };
+  if (!(await reusable())) {
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    await git(['init', '-q']);
+    // As in the worker's checkout: a PR's symlinks must not lead out of it.
+    await git(['config', 'core.symlinks', 'false']);
+    // Base too, so the context pack can read old versions with `git show`.
+    await git(['fetch', '-q', '--depth', '1', url, entry.headSha, entry.baseSha]);
+    await git(['checkout', '-q', entry.headSha]);
+  }
+  if (historyDepth < 2) return;
+  const known = Number(await git(['rev-list', '--count', entry.baseSha]).catch(() => '0'));
+  if (known > 1) return;
+  // The same fetch as the worker's, and like there, a failure only means no hints.
+  const depth = ['--filter=blob:none', '--depth', String(historyDepth)];
+  await git(['fetch', '-q', ...depth, url, entry.baseSha]).catch(() => {});
 }
 
 function check(

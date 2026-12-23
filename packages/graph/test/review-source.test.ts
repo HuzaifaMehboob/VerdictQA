@@ -4,9 +4,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FallbackSource } from '@qa/context';
 import { openDb, upsertRepo } from '@qa/db';
-import { DrizzleGraphStore, IndexSource } from '@qa/graph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { indexMcpServer, readCommitFiles, reviewContextSource } from '../src/worker/context-source';
+import {
+  DrizzleGraphStore,
+  indexMcpServer,
+  IndexSource,
+  readCommitFiles,
+  reviewContextSource,
+} from '../src';
 
 let dir: string;
 let base: string;

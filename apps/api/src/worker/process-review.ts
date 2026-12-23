@@ -11,6 +11,7 @@ import {
 } from '@qa/engine';
 import {
   alreadyReviewed,
+  contextOptions,
   enforcedFloor,
   gateFiles,
   inlineCommentBody,
@@ -19,12 +20,12 @@ import {
   parsePathRules,
   parseDiff,
   pickRequest,
+  profileOptions,
   resolveLevel,
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
   reviewIdMarker,
-  gitHistory,
   reviewSection,
   scoreRisk,
   type CriterionRef,
@@ -46,7 +47,7 @@ import {
   type ContextSourceInput,
   type GraphDeps,
   type ReviewContextSource,
-} from './context-source';
+} from '@qa/graph';
 import { recordAddressed, syncReactions } from './review-feedback';
 
 export interface ReviewDeps {
@@ -213,18 +214,14 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       title: pull.title,
       description: pull.description,
       ask: usage.wrap(call),
-      model: config.models[profile.model],
-      verifyModel: config.models[profile.verifyModel],
+      ...profileOptions(profile, config.models),
       maxCalls: Math.min(profile.maxCalls, config.usage.maxPerRun, left),
-      maxTurns: profile.maxTurns,
-      maxInline: profile.maxInline,
-      strictness: profile.strictness,
       ignorePaths: settings.ignorePaths,
       rules,
       ...(criteria && { criteria }),
       suppressedKinds,
       ...(packed && {
-        context: {
+        context: contextOptions(profile, {
           ...(await (deps.contextSource ?? reviewContextSource)({
             repoDir: dir,
             baseSha: contextBase,
@@ -234,19 +231,9 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
             ...(deps.graph && { graph: deps.graph }),
             log: (line) => log(`review ${review.id}: ${line}`),
           })),
-          maxTokens: profile.context.maxTokens,
-          callersPerSymbol: profile.context.callersPerSymbol,
-          testsPerSymbol: profile.context.testsPerSymbol,
-          repoMapTokens: profile.context.repoMapTokens,
-          ...(profile.context.historyCommits > 0 && {
-            history: () =>
-              gitHistory({
-                repoDir: dir,
-                baseSha: contextBase,
-                commits: profile.context.historyCommits,
-              }),
-          }),
-        },
+          repoDir: dir,
+          baseSha: contextBase,
+        }),
       }),
       repoDir: dir,
       previous,

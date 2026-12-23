@@ -72,7 +72,7 @@ describe('githubToken', () => {
 describe('fetchPr', () => {
   it('fetches a private repo with the token in the env only, never in an argument', async () => {
     const { run, calls } = fakeRunner({ token: TOKEN });
-    const { diff, dir } = await fetchPr(entry, workDir, run);
+    const { diff, dir } = await fetchPr(entry, workDir, 0, run);
     expect(diff).toContain('diff --git');
     expect(dir).toBe(path.join(workDir, entry.id));
     const gitCalls = calls.filter((call) => call.command === 'git');
@@ -82,9 +82,23 @@ describe('fetchPr', () => {
     expect(gitCalls[2]!.args).toContain('https://github.com/acme/widgets.git');
   });
 
+  it('fetches the base history, without file contents, only for flows that use it', async () => {
+    const plain = fakeRunner();
+    await fetchPr(entry, workDir, 0, plain.run);
+    expect(plain.calls.some((call) => call.args.includes('--filter=blob:none'))).toBe(false);
+    const { run, calls } = fakeRunner();
+    await fetchPr(entry, workDir, 300, run);
+    const history = calls.find((call) => call.args.includes('--filter=blob:none'))!;
+    expect(history.args.slice(-3)).toEqual([
+      '300',
+      'https://github.com/acme/widgets.git',
+      entry.baseSha,
+    ]);
+  });
+
   it('works without a login, for public repos', async () => {
     const { run, calls } = fakeRunner();
-    await fetchPr(entry, workDir, run);
+    await fetchPr(entry, workDir, 0, run);
     const fetch = calls.find((call) => call.command === 'git' && call.args[0] === 'fetch');
     expect(fetch?.env?.GIT_CONFIG_COUNT).toBeUndefined();
   });
@@ -94,19 +108,19 @@ describe('fetchPr', () => {
       token: TOKEN,
       fetchErr: `fatal: couldn't find remote ref (auth ${TOKEN})`,
     });
-    const error = await fetchPr(entry, workDir, run).catch((e: unknown) => e);
+    const error = await fetchPr(entry, workDir, 0, run).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(PrUnavailableError);
     expect((error as Error).message).not.toContain(TOKEN);
   });
 
   it('caches the diff under the head SHA, so a changed entry is fetched again', async () => {
     const first = fakeRunner();
-    await fetchPr(entry, workDir, first.run);
+    await fetchPr(entry, workDir, 0, first.run);
     const second = fakeRunner();
-    await fetchPr(entry, workDir, second.run);
+    await fetchPr(entry, workDir, 0, second.run);
     expect(second.calls.some((call) => call.args[0] === 'api')).toBe(false);
     const moved = fakeRunner();
-    await fetchPr({ ...entry, headSha: 'c'.repeat(40) }, workDir, moved.run);
+    await fetchPr({ ...entry, headSha: 'c'.repeat(40) }, workDir, 0, moved.run);
     expect(moved.calls.some((call) => call.args[0] === 'api')).toBe(true);
   });
 });
