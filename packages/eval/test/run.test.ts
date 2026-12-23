@@ -4,8 +4,9 @@ import type { AskClaudeRequest, ClaudeAnswer, ProcessRunner } from '@qa/engine';
 import { describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../src/dataset';
 import { fetchPr, PrUnavailableError, type FetchPr } from '../src/fetch-pr';
-import type { ContextSource } from '@qa/review';
-import { runEval } from '../src/run';
+import type { ContextSource } from '@qa/context';
+import { LEVEL_PROFILES } from '@qa/review';
+import { EvalStoppedError, runEval, type EntryResult } from '../src/run';
 
 const DIFF = [
   'diff --git a/src/cart.js b/src/cart.js',
@@ -84,6 +85,7 @@ describe('runEval', () => {
       ask,
       workDir: '/work',
       log: () => {},
+      contextFor: vi.fn(),
     });
 
     expect(results.map((r) => [r.id, r.status])).toEqual([
@@ -107,7 +109,7 @@ describe('runEval', () => {
   });
 });
 
-describe('runEval with the review-pack flow', () => {
+describe('runEval with a context pack', () => {
   it('reviews with the context pack from the checkout and records its report', async () => {
     const ask = vi.fn(async (request: AskClaudeRequest): Promise<ClaudeAnswer> => ({
       text: answerFor(request),
@@ -123,36 +125,85 @@ describe('runEval with the review-pack flow', () => {
       tests: async () => [],
       snippet: async () => null,
     };
-    const contextSource = vi.fn(() => source);
+    const mcpServers = { graph: { command: 'node', args: ['index.js'] } };
+    const contextFor = vi.fn(async () => ({ source, mcpServers }));
+    const fetchPr = vi.fn<FetchPr>(async () => ({ diff: DIFF, dir: '/work/ok' }));
     const [result] = await runEval({
       entries: [entry('ok')],
-      flow: 'review-pack',
+      flow: 'review-graph',
       level: 'medium',
       models: { parse: 'haiku', repair: 'sonnet' },
-      fetchPr: async () => ({ diff: DIFF, dir: '/work/ok' }),
+      fetchPr,
       ask,
       workDir: '/work',
       log: () => {},
-      contextSource,
+      contextFor,
     });
-    expect(contextSource).toHaveBeenCalledWith({ repoDir: '/work/ok', baseSha: 'a'.repeat(40) });
+    expect(contextFor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        flow: 'review-graph',
+        dir: '/work/ok',
+        changedPaths: ['src/cart.js'],
+      }),
+    );
+    // What the worker would pass: the level's turn limit, history depth and graph tools.
+    const profile = LEVEL_PROFILES.medium;
+    expect(fetchPr.mock.calls[0]![2]).toBe(profile.context.historyCommits);
+    expect(ask.mock.calls[0]![0]).toMatchObject({ maxTurns: profile.maxTurns, mcpServers });
     expect(result!.status).toBe('ok');
     expect(result!.context).toMatchObject({ clusters: 1, warnings: [] });
     expect(ask.mock.calls[0]![0].system).toContain('"evidence"');
   });
+});
 
-  it('rejects an unknown flow', async () => {
+describe('runEval after a stop', () => {
+  const options = (ask: () => Promise<ClaudeAnswer>) => ({
+    flow: 'review' as const,
+    level: 'medium' as const,
+    models: { parse: 'haiku', repair: 'sonnet' },
+    fetchPr: async () => ({ diff: DIFF, dir: '/work/ok' }),
+    ask: vi.fn(ask),
+    workDir: '/work',
+    log: () => {},
+    contextFor: vi.fn(),
+  });
+  const down = async () => Promise.reject(new Error('usage limit reached'));
+
+  it('stops when reviews keep failing, having saved what it has', async () => {
+    const saved: EntryResult[][] = [];
     const run = runEval({
-      entries: [],
-      flow: 'nope',
-      level: 'low',
-      models: { parse: 'h', repair: 's' },
-      fetchPr: async () => ({ diff: '', dir: '' }),
-      ask: vi.fn(),
-      workDir: '/w',
-      log: () => {},
+      ...options(down),
+      entries: ['a', 'b', 'c'].map(entry),
+      onProgress: async (results) => void saved.push([...results]),
     });
-    await expect(run).rejects.toThrow('Known: review, review-pack');
+    await expect(run).rejects.toThrow(EvalStoppedError);
+    expect(saved.at(-1)!.map((r) => [r.id, r.status])).toEqual([
+      ['a', 'failed'],
+      ['b', 'failed'],
+    ]);
+  });
+
+  it('counts a review as failed when one of its calls did, even if the review coped', async () => {
+    const ask = vi.fn(async (request: AskClaudeRequest): Promise<ClaudeAnswer> => {
+      if (request.label === 'verify') throw new Error('usage limit reached');
+      const tokens = { input: 1, output: 1, cacheRead: 0, cacheCreation: 0 };
+      return { text: answerFor(request), model: request.model, durationMs: 5, tokens };
+    });
+    const [result] = await runEval({ ...options(down), ask, entries: [entry('a')] });
+    expect(result).toMatchObject({ status: 'failed', error: 'usage limit reached' });
+  });
+
+  it('keeps finished entries and reviews failed ones again', async () => {
+    const kept: EntryResult = { id: 'a', status: 'ok', findings: [], calls: [], ms: 7 };
+    const failed: EntryResult = { ...kept, id: 'b', status: 'failed' };
+    const opts = options(down);
+    const results = await runEval({
+      ...opts,
+      entries: ['a', 'b'].map(entry),
+      done: [kept, failed],
+    });
+    expect(results[0]).toBe(kept);
+    expect(opts.ask).toHaveBeenCalled();
   });
 });
 
@@ -164,7 +215,9 @@ describe('fetchPr', () => {
       stderr: 'gh: Not Found (HTTP 404)',
     }));
     const workDir = path.join(tmpdir(), 'qa-eval-test');
-    await expect(fetchPr(entry('gone'), workDir, run)).rejects.toBeInstanceOf(PrUnavailableError);
+    await expect(fetchPr(entry('gone'), workDir, 0, run)).rejects.toBeInstanceOf(
+      PrUnavailableError,
+    );
     expect(run.mock.calls[0]![0]).toBe('gh');
   });
 });

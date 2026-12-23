@@ -6,6 +6,7 @@ import tseslint from 'typescript-eslint';
 export default tseslint.config(
   {
     ignores: [
+      'packages/eval/.cache/**',
       '**/node_modules/',
       '**/dist/',
       '**/coverage/',

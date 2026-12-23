@@ -3,9 +3,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isIndexable, TreeSitterIndexer, type ContextSource } from '@qa/context';
 import { childEnv, runProcess, type McpServerConfig, type ProcessRunner } from '@qa/engine';
-import { IndexSource, indexCommit, type GraphStore } from '@qa/graph';
 import { gitContextSource, gitRepoReader, isOutputPath, type GitSourceOptions } from '@qa/review';
-import { INDEX_MCP_NAME } from '../index-mcp/server';
+import { IndexSource } from './context/index-source.js';
+import type { GraphStore } from './core/store.js';
+import { indexCommit } from './index-commit.js';
+
+/** The code graph's MCP server: its tools reach the reviewer as `mcp__verdictqa-index__<tool>`. */
+export const INDEX_MCP_NAME = 'verdictqa-index';
 
 /** The code graph for the worker: the store, and the repo's id in it. */
 export interface GraphDeps {

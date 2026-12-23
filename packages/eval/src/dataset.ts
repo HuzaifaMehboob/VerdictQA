@@ -31,6 +31,8 @@ export const entrySchema = z
     headSha: sha,
     /** One of the first entries, run on their own to check the harness and the scoring. */
     pilot: z.boolean().optional(),
+    /** Kept unseen while prompts and models are tuned: only final results are read from these. */
+    holdout: z.boolean().optional(),
     /** This repo's own test PRs: always run and reported, never scored. */
     smoke: z.boolean().optional(),
     bugs: z.array(bugSchema),
@@ -52,11 +54,12 @@ export async function loadDataset(file = DATASET_FILE): Promise<Entry[]> {
 
 /**
  * Smoke entries are always run; scored entries can be narrowed to the pilot and
- * cut to the first N. `--only` runs exactly the ids given (one batch).
+ * cut to the first N. `--only` runs exactly the ids given (one batch), `--repo` a repo's
+ * scored entries (`calcom`), `--split` the tuning or the unseen part.
  */
 export function pickEntries(
   all: Entry[],
-  opts: { only?: string; pilot?: boolean; limit?: number },
+  opts: { only?: string; repo?: string; split?: string; pilot?: boolean; limit?: number },
 ): Entry[] {
   if (opts.only) {
     const ids = opts.only.split(',').map((id) => id.trim());
@@ -64,6 +67,19 @@ export function pickEntries(
     if (unknown.length) throw new Error(`Unknown entry id(s): ${unknown.join(', ')}`);
     return all.filter((entry) => ids.includes(entry.id));
   }
-  const scored = all.filter((entry) => !entry.smoke && (!opts.pilot || entry.pilot));
+  if (opts.split !== undefined && !['tune', 'holdout'].includes(opts.split)) {
+    throw new Error('--split must be tune or holdout');
+  }
+  const scored = all.filter(
+    (entry) =>
+      !entry.smoke &&
+      (!opts.pilot || entry.pilot) &&
+      (!opts.repo || entry.id.split('-').includes(opts.repo)) &&
+      (!opts.split || Boolean(entry.holdout) === (opts.split === 'holdout')),
+  );
+  if (opts.repo) {
+    if (scored.length === 0) throw new Error(`No scored entries for --repo ${opts.repo}`);
+    return scored.slice(0, opts.limit ?? scored.length);
+  }
   return [...all.filter((entry) => entry.smoke), ...scored.slice(0, opts.limit ?? scored.length)];
 }

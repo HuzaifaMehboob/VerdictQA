@@ -1,10 +1,7 @@
 import type { CodeSnippet } from '@qa/context';
-import type { IndexQueries } from '@qa/graph';
+import { INDEX_MCP_NAME, type IndexQueries } from '@qa/graph';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-
-/** The MCP server name: its tools reach the reviewer as `mcp__verdictqa-index__<tool>`. */
-export const INDEX_MCP_NAME = 'verdictqa-index';
 
 const text = (value: string) => ({
   content: [{ type: 'text' as const, text: value || '(nothing found)' }],

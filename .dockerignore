@@ -23,3 +23,6 @@ apps/web/AGENTS.md
 .superpowers/
 docs/superpowers/
 VerdictQA Code Graph Architecture.md
+
+# Benchmark PRs downloaded by the eval harness
+packages/eval/.cache

@@ -57,6 +57,7 @@ export {
   rulesSection,
 } from './prompt';
 export type { CriterionRef } from './prompt';
+export { contextOptions, profileOptions } from './profile-options';
 export { alreadyReviewed, DEFAULT_CHUNK_CHARS, reviewDiff, reviewSalt } from './review';
 export type { ReviewDiffOptions, ReviewResult } from './review';
 export {
