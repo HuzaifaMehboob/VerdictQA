@@ -55,6 +55,14 @@ const answer = (findings: unknown[]): ClaudeAnswer => ({
   tokens: { input: 900, output: 100, cacheRead: 0, cacheCreation: 0 },
 });
 
+/** The verifier's answer when it confirms every finding (it may be asked about fewer). */
+const ALL_CONFIRMED: ClaudeAnswer = {
+  ...answer([]),
+  text: JSON.stringify({
+    verdicts: Array.from({ length: 20 }, (_, index) => ({ index, confirmed: true, reason: 'ok' })),
+  }),
+};
+
 describe('reviewOnce', () => {
   let db: Db;
   let store: ReviewStore;
@@ -92,7 +100,7 @@ describe('reviewOnce', () => {
     };
     claude = vi.fn(async (request: AskClaudeRequest) =>
       request.label === 'verify'
-        ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+        ? ALL_CONFIRMED
         : answer([
             {
               path: 'src/cart.js',
@@ -363,7 +371,7 @@ describe('reviewOnce', () => {
     const manyFindings = (severity: string, count: number) =>
       claude.mockImplementation(async (request: AskClaudeRequest) =>
         request.label === 'verify'
-          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          ? ALL_CONFIRMED
           : answer(
               Array.from({ length: count }, (_, index) => ({
                 path: 'src/cart.js',
@@ -517,7 +525,7 @@ describe('reviewOnce', () => {
     it('passes the last overview to the next review', async () => {
       claude.mockImplementation(async (request) => {
         if (request.label === 'verify') {
-          return { ...answer([]), text: JSON.stringify({ verdicts: [] }) };
+          return ALL_CONFIRMED;
         }
         if (request.label === 'overview') {
           return {
@@ -570,7 +578,13 @@ describe('reviewOnce', () => {
     it('never brings back a resolved finding, and counts the whole PR', async () => {
       const clean = async (request: AskClaudeRequest) =>
         request.label === 'verify'
-          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          ? {
+              ...answer([]),
+              text: JSON.stringify({
+                verdicts: [],
+                earlier: [0, 1].map((index) => ({ index, fixed: true })),
+              }),
+            }
           : {
               ...answer([]),
               text: JSON.stringify({
@@ -582,7 +596,7 @@ describe('reviewOnce', () => {
             };
       // Review 1: a P0 on src/cart.js (and a P1 on a file outside the diff).
       await reviewOnce(store, deps);
-      // Push 2 changes src/cart.js and the P0 is not reported again: resolved.
+      // Push 2 changes src/cart.js, and the verifier sees the P0 fixed.
       claude.mockImplementation(clean);
       const touched = DIFF.replace('sum * 0.2', 'sum * 0.25');
       github.getPullDiff.mockResolvedValue(touched);
@@ -612,9 +626,7 @@ describe('reviewOnce', () => {
     it('counts an open P0 on an unchanged file in the Check Run', async () => {
       await reviewOnce(store, deps);
       claude.mockImplementation(async (request: AskClaudeRequest) =>
-        request.label === 'verify'
-          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
-          : answer([]),
+        request.label === 'verify' ? ALL_CONFIRMED : answer([]),
       );
       github.getPullDiff.mockResolvedValue(
         `${DIFF}${[
@@ -694,7 +706,7 @@ describe('reviewOnce', () => {
       }));
       claude.mockImplementation(async (request: AskClaudeRequest) =>
         request.label === 'verify'
-          ? { ...answer([]), text: JSON.stringify({ verdicts: [] }) }
+          ? ALL_CONFIRMED
           : {
               ...answer([]),
               text: JSON.stringify({

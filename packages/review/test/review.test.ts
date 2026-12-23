@@ -1235,6 +1235,194 @@ describe('review overview and score', () => {
     });
   });
 
+  /** A first review with this one finding, and what a second one needs to know of it. */
+  const firstReview = async (found: Finding, changedPath: string) => {
+    const first = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask: fakeAsk({ review: reviewAnswer({ findings: [found] }) }),
+      model: 'm',
+      repoDir: '.',
+    });
+    const { [changedPath]: _changed, ...fileHashes } = first.fileHashes;
+    const findings = [{ ...found, inline: true, commentId: 7 }];
+    return { fileHashes, findings, overview: first.overview! };
+  };
+  const quiet = reviewAnswer({ confidence: 5, confidenceReason: 'fine' });
+  const earlierVerdict = (fixed: boolean) =>
+    JSON.stringify({ verdicts: [], earlier: [{ index: 0, fixed, reason: 'read the code' }] });
+
+  it('keeps a finding open, and the score down, when a re-review just does not mention it', async () => {
+    const ask = fakeAsk({ review: quiet, verify: earlierVerdict(false) });
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      previous: await firstReview(finding(), 'src/cart.js'),
+    });
+    expect(ask.mock.calls[1]![0].prompt).toContain('0. [P1] src/cart.js:12: Tax added twice');
+    expect(ask.mock.calls[1]![0].prompt).toContain('### src/cart.js');
+    expect(again.open).toMatchObject([{ title: 'Tax added twice', commentId: 7, earlier: true }]);
+    expect(again.confidence).toBe(3);
+    expect(again.fixed).toBe(0);
+  });
+
+  it('closes a finding once the verifier sees the fix', async () => {
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask: fakeAsk({ review: quiet, verify: earlierVerdict(true) }),
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      previous: await firstReview(finding(), 'src/cart.js'),
+    });
+    expect(again).toMatchObject({ open: [], confidence: 5, fixed: 1 });
+  });
+
+  it.each([
+    ['there is no call left to check it', { maxCalls: 1, verify: earlierVerdict(true) }],
+    ['the verifier says nothing about it', { verify: JSON.stringify({ verdicts: [] }) }],
+    ['the verifier answers nonsense', { verify: 'no idea' }],
+  ])('keeps an earlier finding open when %s', async (_why, { verify, ...limits }) => {
+    const again = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask: fakeAsk({ review: quiet, verify }),
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+      previous: await firstReview(finding(), 'src/cart.js'),
+      ...limits,
+    });
+    expect(again.open).toMatchObject([{ title: 'Tax added twice' }]);
+  });
+
+  it('asks again for missing verdicts, then lists what is still unchecked outside the diff', async () => {
+    const ask = fakeAsk({
+      review: reviewAnswer({ findings: [finding(), finding({ line: 11, title: 'Rounding' })] }),
+      verify: JSON.stringify({ verdicts: [{ index: 0, confirmed: true, reason: 'ok' }] }),
+    });
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+    });
+    expect(kinds(ask)).toEqual(['review', 'verify', 'verify (retry)', 'overview']);
+    expect(result.inline.map((f) => f.title)).toEqual(['Tax added twice']);
+    expect(result.general).toMatchObject([{ title: 'Rounding', unverified: true }]);
+    const body = reviewBody({ ...result, reviewedFiles: 3, sha: 'abcdef1' });
+    expect(body).toContain('(`src/cart.js:11`, not verified)');
+  });
+
+  it('keeps the findings, unverified, when the verifier fails', async () => {
+    const ask = vi.fn(async (request: AskClaudeRequest) => {
+      if (request.label === 'verify') throw new Error('timed out');
+      return request.step === 'overview' ? overviewAnswer : reviewAnswer({ findings: [finding()] });
+    });
+    const result = await reviewDiff({
+      diff: DIFF,
+      title: 't',
+      ask,
+      model: 'm',
+      verifyModel: 'v',
+      repoDir: '.',
+    });
+    expect(result).toMatchObject({ inline: [], general: [{ unverified: true }], rejected: 0 });
+  });
+
+  describe('a part that fails', () => {
+    /** One part per file; `src/new.js`'s part fails the first `times` times. */
+    const partly = async (times: number, maxCalls?: number) => {
+      const files = gateFiles(parseDiff(DIFF)).files;
+      let left = times;
+      const ask = vi.fn(async (request: AskClaudeRequest) => {
+        if (request.step === 'overview') return overviewAnswer;
+        if (request.prompt.includes('### src/new.js') && left-- > 0) throw new Error('timed out');
+        return reviewAnswer({
+          findings: request.prompt.includes('### src/cart.js') ? [finding()] : [],
+        });
+      });
+      const result = await reviewDiff({
+        diff: DIFF,
+        title: 't',
+        ask,
+        model: 'm',
+        repoDir: '.',
+        maxChunkChars: Math.max(...files.map((file) => file.numbered.length)),
+        ...(maxCalls && { maxCalls }),
+      });
+      return { ask, result };
+    };
+
+    it('is tried once more', async () => {
+      const { ask, result } = await partly(1);
+      expect(ask.mock.calls.filter(([r]) => r.step === 'review')).toHaveLength(3);
+      expect(result.files).toHaveLength(3);
+      expect(result.skipped.map((file) => file.path)).not.toContain('src/new.js');
+    });
+
+    it('does not lose the other parts, and is left for the next review', async () => {
+      const { result } = await partly(9);
+      expect(result.inline.map((f) => f.title)).toEqual(['Tax added twice']);
+      expect(result.skipped).toContainEqual({
+        path: 'src/new.js',
+        reason: 'its part of the review failed',
+      });
+      expect(result.fileHashes).not.toHaveProperty(['src/new.js']);
+      expect(result.fileHashes).toHaveProperty(['src/cart.js']);
+    });
+
+    it('is not retried past the call budget', async () => {
+      const { ask } = await partly(9, 2);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('fails the review only when no part worked', async () => {
+      const ask = vi.fn(async () => Promise.reject(new Error('Claude is down')));
+      await expect(
+        reviewDiff({ diff: DIFF, title: 't', ask, model: 'm', repoDir: '.' }),
+      ).rejects.toThrow('Claude is down');
+      expect(ask).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('reviews a file over the chunk limit in pieces, and remembers it only when all were read', async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `+const value${i} = ${i};`);
+    const diff = [
+      'diff --git a/src/big.ts b/src/big.ts',
+      '--- a/src/big.ts',
+      '+++ b/src/big.ts',
+      '@@ -0,0 +1,40 @@',
+      ...lines,
+      '',
+    ].join('\n');
+    const run = async (maxCalls: number) => {
+      const ask = fakeAsk({ review: quiet });
+      const options = { diff, title: 't', ask, model: 'm', repoDir: '.', maxChunkChars: 500 };
+      return { ask, result: await reviewDiff({ ...options, maxCalls }) };
+    };
+    const all = await run(10);
+    const prompts = all.ask.mock.calls.filter(([r]) => r.step === 'review').map(([r]) => r.prompt);
+    expect(prompts.length).toBeGreaterThan(1);
+    for (const line of lines) expect(prompts.join('\n')).toContain(line.slice(1));
+    expect(all.result.files).toHaveLength(1);
+    expect(all.result.skipped).toEqual([]);
+    expect(all.result.fileHashes).toHaveProperty(['src/big.ts']);
+
+    const cut = await run(1);
+    expect(cut.result.skipped).toEqual([
+      { path: 'src/big.ts', reason: "only partly reviewed: over this review's call budget" },
+    ]);
+    expect(cut.result.fileHashes).toEqual({});
+  });
+
   it('does not bring back a resolved finding when a later push changes another file', async () => {
     const p0 = finding({ severity: 'P0', title: 'Crash' });
     const posted = (result: { inline: Finding[]; general: Finding[] }) => [
@@ -1250,13 +1438,14 @@ describe('review overview and score', () => {
       repoDir: '.',
     });
     expect(first.confidence).toBe(2);
-    // Push 2 changes src/cart.js; the P0 is not reported again: resolved.
+    // Push 2 changes src/cart.js, and the verifier sees the P0 fixed.
     const { 'src/cart.js': _cart, ...notCart } = first.fileHashes;
     const second = await reviewDiff({
       diff: DIFF,
       title: 't',
-      ask: fakeAsk({ review: reviewAnswer({ confidence: 5, confidenceReason: 'fine' }) }),
+      ask: fakeAsk({ review: quiet, verify: earlierVerdict(true) }),
       model: 'm',
+      verifyModel: 'v',
       repoDir: '.',
       previous: { fileHashes: notCart, findings: posted(first), overview: first.overview },
     });
@@ -1286,26 +1475,26 @@ describe('review overview and score', () => {
       repoDir: '.',
     });
     const gone = { ...first.overview!.open![0]!, path: 'old.js', line: 1, title: 'Gone' };
-    // src/cart.js and src/new.js changed, but only src/new.js fits in a part: cart.js is skipped.
+    // src/cart.js and src/new.js changed, but one line of src/cart.js alone is over the limit.
+    const long = DIFF.replace('sum * 0.2', `sum * 0.2 // ${'x'.repeat(300)}`);
     const { 'src/cart.js': _cart, 'src/new.js': _new, ...others } = first.fileHashes;
-    const small = parseDiff(DIFF).find((file) => file.path === 'src/new.js')!.numbered.length;
     const second = await reviewDiff({
-      diff: DIFF,
+      diff: long,
       title: 't',
       ask: fakeAsk({ review: reviewAnswer({ confidence: 5, confidenceReason: 'fine' }) }),
       model: 'm',
       repoDir: '.',
-      maxChunkChars: small,
+      maxChunkChars: 300,
       previous: {
         fileHashes: others,
         findings: [{ ...p0, inline: true, commentId: 7 }],
         overview: { ...first.overview!, open: [...first.overview!.open!, gone] },
       },
     });
-    expect(second.files.map((f) => f.path)).toEqual(['src/new.js']);
+    expect(second.fileHashes).not.toHaveProperty(['src/cart.js']);
     expect(second.skipped).toContainEqual({
       path: 'src/cart.js',
-      reason: 'too large to review in one pass',
+      reason: 'only partly reviewed: too large to review in one pass',
     });
     expect(second.open).toMatchObject([{ path: 'src/cart.js', title: 'Crash', commentId: 7 }]);
     expect(second.confidence).toBe(2);

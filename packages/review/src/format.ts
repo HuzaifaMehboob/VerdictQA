@@ -148,7 +148,7 @@ export function reviewBody({
     lines.push('', '**Not posted inline**', '');
     for (const finding of general.slice(0, MAX_LISTED)) {
       lines.push(
-        `- **${finding.severity} · ${neutralize(finding.title)}** (\`${finding.path}:${finding.line}\`): ${neutralize(finding.body)}`,
+        `- **${finding.severity} · ${neutralize(finding.title)}** (\`${finding.path}:${finding.line}\`${finding.unverified ? ', not verified' : ''}): ${neutralize(finding.body)}`,
       );
     }
     if (general.length > MAX_LISTED) lines.push(`- …and ${general.length - MAX_LISTED} more`);
@@ -195,7 +195,7 @@ function findingLine(finding: OpenFinding, prUrl: string): string {
   } else if (!finding.inline) {
     label = `${where} (not inline)`;
   }
-  return `- ${finding.severity} · ${neutralize(finding.title)} · ${label}${finding.earlier ? ' · earlier commit' : ''}`;
+  return `- ${finding.severity} · ${neutralize(finding.title)} · ${label}${finding.unverified ? ' · not verified' : ''}${finding.earlier ? ' · earlier commit' : ''}`;
 }
 
 const cell = (text: string) =>

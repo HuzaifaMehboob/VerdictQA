@@ -105,7 +105,10 @@ export const reviewAnswerSchema = z.object({
   criteria: z.array(criterionCoverageSchema).optional(),
 });
 
-export type Finding = z.infer<typeof findingSchema>;
+export type Finding = z.infer<typeof findingSchema> & {
+  /** The verifier ran but gave no verdict on it: listed in the summary, never posted inline. */
+  unverified?: boolean;
+};
 
 /** Whether team feedback hides this finding: its kind is turned off and it is not a P0. */
 export const turnedOff = (
@@ -138,7 +141,7 @@ const INLINE_SEVERITIES: Record<Strictness, Severity[]> = {
 export interface PlacedFindings {
   /** P0 and P1 on a line of the diff, most severe first, up to the cap: inline comments. */
   inline: Finding[];
-  /** Everything else (P2, outside the diff, over the cap): listed in the summary. */
+  /** Everything else (P2, outside the diff, over the cap, unverified): listed in the summary. */
   general: Finding[];
 }
 
@@ -162,6 +165,7 @@ export function placeFindings(
   const general: Finding[] = [];
   for (const finding of sorted) {
     const fits =
+      !finding.unverified &&
       inline.length < maxInline &&
       INLINE_SEVERITIES[strictness].includes(finding.severity) &&
       byPath.get(finding.path)?.commentable.has(finding.line);

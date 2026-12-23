@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openFindings, scoreConfidence } from '../src';
+import { earlierFindings, openFindings, scoreConfidence } from '../src';
 import type { Finding, OpenFinding, PostedFinding, StoredOpenFinding } from '../src';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({
@@ -22,37 +22,24 @@ const none = {
   inline: [],
   repeated: [],
   previous: [],
-  carryPaths: new Set<string>(),
+  earlier: [],
 };
 
 describe('openFindings', () => {
-  it('keeps an earlier P0 on an unchanged file open', () => {
-    const previous: PostedFinding[] = [
-      {
-        path: 'old.ts',
-        line: 9,
-        title: 'Leak',
-        severity: 'P0',
-        kind: 'security-injection',
-        body: 'x',
-        inline: true,
-        commentId: 77,
-      },
-    ];
-    const result = openFindings({ ...none, previous, carryPaths: new Set(['old.ts']) });
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({
-      path: 'old.ts',
-      severity: 'P0',
-      earlier: true,
-      commentId: 77,
-      inline: true,
-    });
+  it('keeps an earlier finding open when this run does not mention it', () => {
+    const old = open({ line: 9, title: 'Leak', earlier: true, commentId: 77 });
+    expect(openFindings({ ...none, fresh: [finding()], earlier: [old] })).toContainEqual(old);
   });
 
-  it('drops an earlier finding on a re-reviewed file that was not reported again', () => {
-    const previous: PostedFinding[] = [{ path: 'a.ts', line: 9, title: 'Leak', severity: 'P0' }];
-    expect(openFindings({ ...none, previous })).toEqual([]);
+  it('lists an earlier finding reported again on another line only once', () => {
+    const old = open({ line: 9, earlier: true, commentId: 77 });
+    const result = openFindings({
+      ...none,
+      repeated: [finding({ line: 11 })],
+      previous: [{ ...old }],
+      earlier: [old],
+    });
+    expect(result).toMatchObject([{ line: 11, commentId: 77, earlier: true }]);
   });
 
   it('keeps a repeated finding with its earlier comment id', () => {
@@ -77,10 +64,30 @@ describe('openFindings', () => {
       ['P2', false, false],
     ]);
   });
+});
+
+describe('earlierFindings', () => {
+  it('reads a posted finding with its comment id when the last review stored none', () => {
+    const previous: PostedFinding[] = [
+      {
+        path: 'old.ts',
+        line: 9,
+        title: 'Leak',
+        severity: 'P0',
+        kind: 'security-injection',
+        body: 'x',
+        inline: true,
+        commentId: 77,
+      },
+    ];
+    expect(earlierFindings({ previous, paths: new Set(['old.ts']) })).toMatchObject([
+      { path: 'old.ts', severity: 'P0', earlier: true, commentId: 77, inline: true },
+    ]);
+  });
 
   it('skips earlier findings without a severity', () => {
     const previous: PostedFinding[] = [{ path: 'old.ts', line: 1, title: 'x' }];
-    expect(openFindings({ ...none, previous, carryPaths: new Set(['old.ts']) })).toEqual([]);
+    expect(earlierFindings({ previous, paths: new Set(['old.ts']) })).toEqual([]);
   });
 
   const stored = (over: Partial<StoredOpenFinding> = {}): StoredOpenFinding => ({
@@ -94,17 +101,16 @@ describe('openFindings', () => {
     ...over,
   });
 
-  it("carries the last review's open findings on unchanged files, with their comment id", () => {
+  it("carries the last review's open findings with their comment id", () => {
     const previous: PostedFinding[] = [
       { path: 'old.ts', line: 9, title: 'Leak', severity: 'P0', commentId: 77 },
       // Posted once, resolved by a later review: not in the stored open set.
       { path: 'old.ts', line: 20, title: 'Fixed since', severity: 'P0', commentId: 78 },
     ];
-    const result = openFindings({
-      ...none,
+    const result = earlierFindings({
       previous,
       stored: [stored()],
-      carryPaths: new Set(['old.ts']),
+      paths: new Set(['old.ts']),
     });
     expect(result).toEqual([
       {
@@ -121,33 +127,33 @@ describe('openFindings', () => {
     ]);
   });
 
-  it('drops stored findings on files that changed or left the PR', () => {
-    const result = openFindings({
-      ...none,
+  it('drops stored findings on other files', () => {
+    const result = earlierFindings({
+      previous: [],
       stored: [stored({ path: 'a.ts' }), stored({ path: 'gone.ts' })],
-      carryPaths: new Set(['b.ts']),
+      paths: new Set(['b.ts']),
     });
     expect(result).toEqual([]);
   });
 
-  it('falls back to every posted finding when nothing was stored, still only on unchanged files', () => {
+  it('falls back to every posted finding when nothing was stored', () => {
     const previous: PostedFinding[] = [
       { path: 'old.ts', line: 9, title: 'Leak', severity: 'P0' },
       { path: 'gone.ts', line: 1, title: 'Gone', severity: 'P0' },
     ];
-    const result = openFindings({ ...none, previous, carryPaths: new Set(['old.ts']) });
+    const result = earlierFindings({ previous, paths: new Set(['old.ts']) });
     expect(result.map((f) => f.path)).toEqual(['old.ts']);
   });
 
-  it('leaves out carried findings of a kind the team turned off, except P0', () => {
-    const result = openFindings({
-      ...none,
+  it('leaves out findings of a kind the team turned off, except P0', () => {
+    const result = earlierFindings({
+      previous: [],
       stored: [
         stored({ kind: 'convention', severity: 'P1', title: 'Off' }),
         stored({ kind: 'convention', line: 3, title: 'Still P0' }),
         stored({ line: 2, title: 'Other' }),
       ],
-      carryPaths: new Set(['old.ts']),
+      paths: new Set(['old.ts']),
       suppressedKinds: ['convention'],
     });
     expect(result.map((f) => f.title).sort()).toEqual(['Other', 'Still P0']);
