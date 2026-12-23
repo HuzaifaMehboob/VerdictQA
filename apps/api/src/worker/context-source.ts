@@ -4,7 +4,7 @@ import path from 'node:path';
 import { isIndexable, TreeSitterIndexer, type ContextSource } from '@qa/context';
 import { childEnv, runProcess, type McpServerConfig, type ProcessRunner } from '@qa/engine';
 import { IndexSource, indexCommit, type GraphStore } from '@qa/graph';
-import { gitContextSource, gitRepoReader, type GitSourceOptions } from '@qa/review';
+import { gitContextSource, gitRepoReader, isOutputPath, type GitSourceOptions } from '@qa/review';
 import { INDEX_MCP_NAME } from '../index-mcp/server';
 
 /** The code graph for the worker: the store, and the repo's id in it. */
@@ -51,17 +51,6 @@ export function indexMcpServer(input: {
   };
 }
 
-/** Folders never indexed: generated, vendored or built code. */
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'build',
-  '.next',
-  'out',
-  'coverage',
-  'vendor',
-  '.git',
-]);
 /** Above these, the index is skipped and the review uses the search-based source. */
 export const MAX_INDEX_FILES = 20_000;
 export const MAX_INDEX_BYTES = 100 * 1024 * 1024;
@@ -109,11 +98,12 @@ async function readTree(root: string): Promise<Map<string, string>> {
   const walk = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const absolute = path.join(dir, entry.name);
+      const relative = path.relative(root, absolute).split(path.sep).join('/');
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) await walk(absolute);
+        // The same folders the review skips: built, vendored or generated code.
+        if (entry.name !== '.git' && !isOutputPath(`${relative}/`)) await walk(absolute);
         continue;
       }
-      const relative = path.relative(root, absolute).split(path.sep).join('/');
       if (!entry.isFile() || !isIndexable(relative) || /\.min\.[cm]?js$/.test(relative)) continue;
       bytes += (await stat(absolute)).size;
       if (files.size >= MAX_INDEX_FILES || bytes > MAX_INDEX_BYTES) {

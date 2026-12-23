@@ -3,6 +3,7 @@ export type { DiffFile, FileStatus } from './diff';
 export {
   DEFAULT_MAX_INLINE,
   dropPosted,
+  mergeDuplicates,
   KINDS,
   parseReviewAnswer,
   placeFindings,
@@ -43,7 +44,7 @@ export {
 } from './status';
 export type { ReviewStatus } from './status';
 export type { LevelInfo, ReviewBodyInput, ReviewSectionInput } from './format';
-export { chunkFiles, dropClassNameHunks, gateFiles, prioritizeFiles } from './gate';
+export { chunkFiles, dropClassNameHunks, gateFiles, isOutputPath, prioritizeFiles } from './gate';
 export type { GatedFiles, SkippedFile } from './gate';
 export { globToRegExp, matchesAny } from './glob';
 export {

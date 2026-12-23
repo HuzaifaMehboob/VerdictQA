@@ -4,7 +4,8 @@ import { matchesAny } from './glob';
 /**
  * Decides, before any model call, which changed files are worth reviewing.
  * Lockfiles, build output, snapshots, minified and binary files cost tokens
- * and never hold a reviewable mistake; deleted files leave no line to comment on.
+ * and never hold a reviewable mistake. A deleted file leaves no line to comment
+ * on, but what it declared may still be used, so its declarations are kept.
  */
 
 const IGNORED: { pattern: RegExp; reason: string }[] = [
@@ -13,15 +14,43 @@ const IGNORED: { pattern: RegExp; reason: string }[] = [
       /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|composer\.lock|Gemfile\.lock|go\.sum|uv\.lock)$/,
     reason: 'lockfile',
   },
-  {
-    pattern: /(^|\/)(dist|build|out|\.next|coverage|node_modules|vendor)\//,
-    reason: 'build output or dependencies',
-  },
   { pattern: /(\.min\.(js|css)|\.map)$/, reason: 'minified or source map' },
   { pattern: /(\.snap$|(^|\/)__snapshots__\/)/, reason: 'snapshot' },
   { pattern: /(^|\/)(generated|__generated__)\/|\.generated\./, reason: 'generated code' },
   { pattern: /^\.verdictqa\//, reason: 'review rules' },
 ];
+
+/** Folders that never hold a team's own source, wherever they are. */
+const OUTPUT = /(^|\/)(dist|\.next|coverage|node_modules|vendor)\//;
+/** `build/` and `out/` are also ordinary source folder names (`src/build/`, `packages/build/`). */
+const SOURCE_PARENT =
+  /(^|\/)(src|source|lib|app|internal|cmd|pkg|test|tests)\/|^(packages|apps|libs|modules|services|tools|scripts)\/$/;
+
+/** Whether a path is build output or a dependency: never reviewed, never indexed. */
+export function isOutputPath(path: string): boolean {
+  if (OUTPUT.test(path)) return true;
+  const parent = /^((?:[^/]+\/)*?)(?:build|out)\//.exec(path)?.[1];
+  return parent !== undefined && !SOURCE_PARENT.test(parent);
+}
+
+/** A line that declares something other code can use, in the common languages. */
+const DECLARATION =
+  /^(?:export\b|module\.exports\b|exports\.|(?:public|pub|protected|abstract|async|default|static|final|open|data)\b|(?:function|class|interface|type|enum|struct|trait|module|namespace|def|func|fn|const|let|var)\s)|^\s{1,4}(?:def|func|fn|public|pub)\s/;
+const MAX_DECLARATIONS = 40;
+
+/**
+ * A deleted code file cut down to the lines that declared something, so the
+ * reviewer can check nothing still uses them; undefined when there are none.
+ */
+function declarationsOf(file: DiffFile): DiffFile | undefined {
+  if (LOW_PRIORITY.test(file.path)) return undefined;
+  const lines = file.numbered
+    .split('\n')
+    .filter((line) => line.startsWith('-|') && DECLARATION.test(line.slice(2)));
+  return lines.length > 0
+    ? { ...file, numbered: lines.slice(0, MAX_DECLARATIONS).join('\n') }
+    : undefined;
+}
 
 export interface SkippedFile {
   path: string;
@@ -40,11 +69,16 @@ export function gateFiles(files: DiffFile[], ignorePaths: string[] = []): GatedF
   for (const file of files) {
     const ignored = IGNORED.find(({ pattern }) => pattern.test(file.path));
     if (ignored) skipped.push({ path: file.path, reason: ignored.reason });
+    else if (isOutputPath(file.path))
+      skipped.push({ path: file.path, reason: 'build output or dependencies' });
     else if (matchesAny(file.path, ignorePaths)) {
       skipped.push({ path: file.path, reason: 'ignored in the review settings' });
     } else if (file.binary) skipped.push({ path: file.path, reason: 'binary' });
-    else if (file.status === 'deleted') skipped.push({ path: file.path, reason: 'deleted' });
-    else if (file.commentable.size === 0)
+    else if (file.status === 'deleted') {
+      const declared = declarationsOf(file);
+      if (declared) kept.push(declared);
+      else skipped.push({ path: file.path, reason: 'deleted' });
+    } else if (file.commentable.size === 0)
       skipped.push({ path: file.path, reason: 'no changed lines' });
     else kept.push(file);
   }

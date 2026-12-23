@@ -208,3 +208,29 @@ export function dropPosted(
   }
   return { fresh, repeated };
 }
+
+/**
+ * One finding per problem: two parts of a review (a file cut in pieces, a shared
+ * cause) can both report it. On the same line with the same kind or title, the
+ * most severe one stays. Findings of one part are never merged with each other:
+ * the reviewer listed them side by side, so it means different problems.
+ */
+export function mergeDuplicates(parts: Finding[][]): Finding[] {
+  const kept: Finding[] = [];
+  for (const part of parts) {
+    const earlier = kept.length;
+    for (const finding of part) {
+      const index = kept
+        .slice(0, earlier)
+        .findIndex(
+          (other) =>
+            other.path === finding.path &&
+            other.line === finding.line &&
+            (other.kind === finding.kind || sameTitle(other.title, finding.title)),
+        );
+      if (index === -1) kept.push(finding);
+      else if (rank(finding) < rank(kept[index]!)) kept[index] = finding;
+    }
+  }
+  return kept;
+}

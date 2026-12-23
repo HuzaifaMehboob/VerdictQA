@@ -12,6 +12,7 @@ import { diffHash, parseDiff, type DiffFile } from './diff';
 import {
   DEFAULT_MAX_INLINE,
   dropPosted,
+  mergeDuplicates,
   parseReviewAnswer,
   placeFindings,
   ReviewAnswerError,
@@ -169,7 +170,8 @@ export async function reviewDiff({
     }
   };
   await step('Reading the diff');
-  const gated = gateFiles(parseDiff(diff), ignorePaths);
+  const all = parseDiff(diff);
+  const gated = gateFiles(all, ignorePaths);
   const salt = reviewSalt(rules, strictness);
   const hashes = new Map(gated.files.map((file) => [file.path, diffHash(file, salt)]));
   const unchanged = gated.files.filter((file) =>
@@ -200,7 +202,7 @@ export async function reviewDiff({
     const note = previous.overview?.files[file.path];
     if (note) fileNotes[file.path] = note;
   }
-  const found: Finding[] = [];
+  const reported: Finding[][] = [];
   const coverage = new Map<string, CriterionCoverage>();
   // The same for every part, so the CLI's cached system prompt covers it after the first part.
   const system = reviewSystem({
@@ -252,7 +254,7 @@ export async function reviewDiff({
     for (const note of answer.files) {
       if (inPart.has(note.path)) fileNotes[note.path] = note.change;
     }
-    found.push(...answer.findings);
+    reported.push(answer.findings);
     // A criterion counts as touched if any part of the diff touches it.
     for (const item of answer.criteria ?? []) {
       const seen = coverage.get(item.id);
@@ -288,6 +290,9 @@ export async function reviewDiff({
   if (chunks.length > 0 && failed.length === chunks.length) throw lastError;
   if (failed.length > 0) failed = await attempt(failed);
 
+  // Merged before the verifier, so it checks each problem once.
+  const found = mergeDuplicates(reported);
+
   // A large file split into pieces is still one reviewed file, but only a file whose every
   // piece was read is remembered as reviewed: the next review comes back to the others.
   const missed = new Map<string, string>();
@@ -315,9 +320,7 @@ export async function reviewDiff({
 
   // The last review's open findings, on every file still in the PR. Files read again
   // this run may hold a fix, so the verifier looks; the others cannot have changed state.
-  const deleted = new Set(
-    gated.skipped.filter((file) => file.reason === 'deleted').map((file) => file.path),
-  );
+  const deleted = new Set(all.filter((file) => file.status === 'deleted').map((file) => file.path));
   const earlier = earlierFindings({
     previous: previous.findings ?? [],
     stored: previous.overview?.open,
