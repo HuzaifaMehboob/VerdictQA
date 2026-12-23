@@ -30,6 +30,8 @@ beforeEach(() => {
   );
   write('node_modules/x/index.js', 'module.exports = 1;\n');
   write('dist/app.min.js', 'x');
+  write('build/app.js', 'x');
+  write('src/build/compile.ts', 'export const compile = 1;\n');
   write('README.md', '# r\n');
   git('add', '-A', '-f');
   git('commit', '-q', '-m', 'base');
@@ -45,7 +47,11 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 describe('readCommitFiles', () => {
   it("reads the base commit's indexable files without touching the checkout", async () => {
     const files = await readCommitFiles(dir, base);
-    expect([...files.keys()].sort()).toEqual(['src/cart.ts', 'src/pricing.ts']);
+    expect([...files.keys()].sort()).toEqual([
+      'src/build/compile.ts',
+      'src/cart.ts',
+      'src/pricing.ts',
+    ]);
     expect(files.get('src/pricing.ts')).toContain('totalPrice(a: number)');
     expect(git('status', '--porcelain')).toBe('');
   });
@@ -73,7 +79,7 @@ describe('reviewContextSource', () => {
     expect(source).toBeInstanceOf(IndexSource);
     expect(mcpServers).toBeUndefined();
     expect(args.log).toHaveBeenCalledWith(
-      expect.stringMatching(/^index: full, 2 file\(s\) parsed/),
+      expect.stringMatching(/^index: full, 3 file\(s\) parsed/),
     );
     const again = input(graph);
     await reviewContextSource(again);

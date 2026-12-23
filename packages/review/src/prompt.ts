@@ -97,6 +97,7 @@ export function reviewSystem({
     'Point every finding at a numbered line of the diff. When the change breaks code in another file, point at the changed line that causes it and name the other file and line in the body.',
     'Add one "files" entry for every file in the diff. When the score is below 5 and you have no findings, "confidenceReason" must name the concrete risk (what could go wrong, and where).',
     'Return "findings": [] when you find no real problem.',
+    'A file marked (deleted) shows only the declarations it removed. Search the repository for code that still uses them, and report each use left behind with the "path" and "line" of the code that uses it.',
     // Low asks for P0/P1 only; elsewhere a real problem must not hide in the prose.
     strictness !== 'low' &&
       'A concrete problem you can point to on a numbered line belongs in "findings" (as P2 when it is minor), even if you also mention it in "summary" or "confidenceReason".',

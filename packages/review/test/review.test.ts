@@ -7,8 +7,10 @@ import {
   dropPosted,
   gateFiles,
   inlineCommentBody,
+  isOutputPath,
   KINDS,
   matchesAny,
+  mergeDuplicates,
   neutralize,
   parseDiff,
   parseReviewAnswer,
@@ -196,7 +198,7 @@ describe('prioritizeFiles', () => {
 });
 
 describe('gateFiles and chunkFiles', () => {
-  it('drops lockfiles, binaries and deleted files before any model call', () => {
+  it('drops lockfiles, binaries and deleted files that declared nothing before any model call', () => {
     const { files, skipped } = gateFiles(parseDiff(DIFF));
     expect(files.map((f) => f.path)).toEqual(['src/cart.js', 'src/new.js', 'b.ts']);
     expect(skipped).toEqual([
@@ -204,6 +206,83 @@ describe('gateFiles and chunkFiles', () => {
       { path: 'package-lock.json', reason: 'lockfile' },
       { path: 'logo.png', reason: 'binary' },
     ]);
+  });
+
+  const change = (file: string, line = '+x();') =>
+    `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -0,0 +1 @@\n${line}\n`;
+  const removal = (file: string, ...lines: string[]) =>
+    [
+      `diff --git a/${file} b/${file}`,
+      'deleted file mode 100644',
+      `--- a/${file}`,
+      '+++ /dev/null',
+      `@@ -1,${lines.length} +0,0 @@`,
+      ...lines.map((line) => `-${line}`),
+      '',
+    ].join('\n');
+
+  it('skips build output, but not source folders that happen to be called build or out', () => {
+    const output = ['build/a.js', 'out/a.js', 'apps/web/build/a.js', 'packages/ui/out/a.js'];
+    const always = ['src/dist/a.js', 'apps/web/.next/a.js', 'a/node_modules/b/index.js'];
+    const source = [
+      'src/build/a.ts',
+      'packages/build/a.ts',
+      'apps/web/src/out/a.ts',
+      'cmd/build/a.go',
+    ];
+    for (const file of [...output, ...always]) expect(isOutputPath(file), file).toBe(true);
+    for (const file of source) expect(isOutputPath(file), file).toBe(false);
+    const { files, skipped } = gateFiles(
+      parseDiff([...output, ...source].map((f) => change(f)).join('')),
+    );
+    expect(files.map((f) => f.path)).toEqual(source);
+    expect(skipped.map((f) => f.path)).toEqual(output);
+  });
+
+  it('keeps what a deleted code file declared, and nothing else of it', () => {
+    const diff =
+      removal('src/api.ts', "import x from 'x';", 'export function pay() {', '  return x;', '}') +
+      removal('app/models.py', 'class Order:', '    def total(self):', '        return 1') +
+      removal('src/run.js', 'run();') +
+      removal('src/api.test.ts', 'export const fixture = 1;');
+    const { files, skipped } = gateFiles(parseDiff(diff));
+    expect(files.map((f) => [f.path, f.status, f.numbered])).toEqual([
+      ['src/api.ts', 'deleted', '-|export function pay() {'],
+      ['app/models.py', 'deleted', '-|class Order:\n-|    def total(self):'],
+    ]);
+    expect(skipped).toEqual([
+      { path: 'src/run.js', reason: 'deleted' },
+      { path: 'src/api.test.ts', reason: 'deleted' },
+    ]);
+  });
+
+  it('asks the reviewer about uses of a deleted API, once', async () => {
+    const diff = removal('src/api.ts', 'export function pay() {', '}');
+    const left = finding({ path: 'src/cart.js', line: 40, title: 'pay() is gone' });
+    const ask = vi.fn(async (_request: AskClaudeRequest) =>
+      JSON.stringify({ summary: 's', confidence: 1, findings: [left] }),
+    );
+    const options = { diff, title: 't', ask, model: 'm', repoDir: '.' };
+    const first = await reviewDiff(options);
+    expect(ask.mock.calls[0]![0].prompt).toContain(
+      '### src/api.ts (deleted)\n-|export function pay() {',
+    );
+    expect(ask.mock.calls[0]![0].system).toContain('A file marked (deleted)');
+    // The use left behind is outside the diff, so it is listed in the summary.
+    expect(first.general).toMatchObject([{ path: 'src/cart.js', line: 40 }]);
+    ask.mockClear();
+    await reviewDiff({ ...options, previous: { fileHashes: first.fileHashes } });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('merges a problem two parts report, keeping the most severe', () => {
+    const p1 = finding();
+    const p0 = finding({ severity: 'P0', title: 'Tax is applied twice' });
+    const elsewhere = finding({ line: 13 });
+    const otherKind = finding({ kind: 'performance', title: 'Slow' });
+    expect(mergeDuplicates([[p1], [p0, elsewhere, otherKind]])).toEqual([p0, elsewhere, otherKind]);
+    // One part listing two problems on a line means two problems.
+    expect(mergeDuplicates([[p1, p0]])).toEqual([p1, p0]);
   });
 
   it('groups files under a size limit and skips a file over it', () => {
