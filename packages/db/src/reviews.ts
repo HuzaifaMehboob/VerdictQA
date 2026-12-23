@@ -79,11 +79,18 @@ export interface PostedFinding {
   headSha: string;
 }
 
-export interface FinishReviewInput {
+export interface UsageInput {
+  calls: number;
+  tokens: number;
+  costUsd: number;
+}
+
+/** What a review found, saved before it is posted. */
+export interface ReviewResultInput {
   headSha: string;
   summary: string;
-  reviewUrl: string;
-  usage?: { calls: number; tokens: number; costUsd: number };
+  /** This attempt's calls, added to those of failed attempts. */
+  usage?: UsageInput;
   /** Every model call of the review, for tracing cost. */
   usageDetail?: ReviewCallUsage[];
   /** 0 (do not merge) to 5 (safe to merge). */
@@ -97,6 +104,10 @@ export interface FinishReviewInput {
   findings: FindingInput[];
   /** The level the review ran at, where it came from, and the risk score behind an automatic one. */
   level?: { level: Level; source: string; score?: number; reasons: string[] };
+}
+
+export interface FinishReviewInput extends ReviewResultInput {
+  reviewUrl: string;
 }
 
 /** One row of the dashboard's reviews list, with its findings. */
@@ -140,6 +151,18 @@ export interface Reaction {
 }
 
 const now = () => new Date().toISOString();
+
+function addUsage(db: Pick<Db, 'update'>, id: number, usage: UsageInput | undefined): void {
+  if (!usage || usage.calls === 0) return;
+  db.update(reviews)
+    .set({
+      usageCalls: sql`coalesce(${reviews.usageCalls}, 0) + ${usage.calls}`,
+      usageTokens: sql`coalesce(${reviews.usageTokens}, 0) + ${usage.tokens}`,
+      usageCostUsd: sql`coalesce(${reviews.usageCostUsd}, 0) + ${usage.costUsd}`,
+    })
+    .where(eq(reviews.id, id))
+    .run();
+}
 
 export class ReviewStore {
   constructor(private readonly db: Db) {}
@@ -251,17 +274,24 @@ export class ReviewStore {
   }
 
   /** Records the posted review and its findings. */
-  finish(id: number, input: FinishReviewInput): void {
+  finish(id: number, { reviewUrl, ...result }: FinishReviewInput): void {
+    this.saveResult(id, result);
+    this.markPosted(id, reviewUrl);
+  }
+
+  /**
+   * Saves what a review found, just before it is posted. The review is not done yet, so
+   * nothing else reads it; if the worker dies after posting, the retry finds the results
+   * here instead of reviewing and posting again. A new attempt's result replaces it.
+   */
+  saveResult(id: number, input: ReviewResultInput): void {
     this.db.transaction((tx) => {
+      addUsage(tx, id, input.usage);
+      tx.delete(findings).where(eq(findings.reviewId, id)).run();
       tx.update(reviews)
         .set({
-          status: 'done',
           headSha: input.headSha,
           summary: input.summary,
-          reviewUrl: input.reviewUrl,
-          usageCalls: input.usage?.calls ?? null,
-          usageTokens: input.usage?.tokens ?? null,
-          usageCostUsd: input.usage?.costUsd ?? null,
           usageDetail: input.usageDetail ?? null,
           confidence: input.confidence ?? null,
           confidenceReason: input.confidenceReason ?? null,
@@ -271,9 +301,7 @@ export class ReviewStore {
           levelSource: input.level?.source ?? null,
           autoScore: input.level?.score ?? null,
           autoReasons: input.level?.reasons ?? null,
-          error: null,
           updatedAt: now(),
-          finishedAt: now(),
         })
         .where(eq(reviews.id, id))
         .run();
@@ -290,6 +318,30 @@ export class ReviewStore {
           .run();
       }
     });
+  }
+
+  /** Closes a review whose result was saved and is now on the PR. */
+  markPosted(id: number, reviewUrl: string): void {
+    this.db
+      .update(reviews)
+      .set({ status: 'done', reviewUrl, error: null, updatedAt: now(), finishedAt: now() })
+      .where(eq(reviews.id, id))
+      .run();
+  }
+
+  /** Whether an earlier attempt got as far as saving its result, so it may have been posted. */
+  hasSavedResult(id: number): boolean {
+    const row = this.db
+      .select({ fileHashes: reviews.fileHashes })
+      .from(reviews)
+      .where(eq(reviews.id, id))
+      .get();
+    return row?.fileHashes != null;
+  }
+
+  /** Adds the calls of an attempt that failed: they were made, so they count in the budget. */
+  addUsage(id: number, usage: UsageInput): void {
+    addUsage(this.db, id, usage);
   }
 
   /** Closes a review that will not run (e.g. the repo is switched off), with the reason. */

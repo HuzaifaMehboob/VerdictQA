@@ -93,6 +93,7 @@ describe('reviewOnce', () => {
       readFile: vi.fn(async () => undefined),
       installationToken: vi.fn(async () => 'ghs_token'),
       createReview: vi.fn(async () => 'https://github.com/acme/shop/pull/8#pullrequestreview-1'),
+      findReview: vi.fn(async (): Promise<string | undefined> => undefined),
       listReviewComments: vi.fn(async () => [{ id: 555, path: 'src/cart.js', line: 12 }]),
       getReactions: vi.fn(async (): Promise<Reaction[]> => []),
       changedFiles: vi.fn(async () => []),
@@ -511,7 +512,7 @@ describe('reviewOnce', () => {
     });
 
     it('stores the overview and confidence reason', async () => {
-      const finish = vi.spyOn(store, 'finish');
+      const finish = vi.spyOn(store, 'saveResult');
       await reviewOnce(store, deps);
       expect(finish).toHaveBeenCalledWith(
         1,
@@ -936,6 +937,94 @@ describe('reviewOnce', () => {
     expect(github.createReview.mock.calls[0]![1]).toMatchObject({
       comments: [],
       body: expect.stringContaining('Could not review this PR after 3 attempts: Claude is down'),
+    });
+  });
+
+  describe('a crash or a push in the middle', () => {
+    const URL = 'https://github.com/acme/shop/pull/8#pullrequestreview-1';
+    const at = (headSha: string) => ({
+      title: 'Add tax',
+      description: '',
+      headSha,
+      baseSha: BASE_SHA,
+      branch: 'feature/add-tax',
+      labels: [] as string[],
+    });
+
+    it('does not post again when the worker died right after posting', async () => {
+      vi.spyOn(store, 'markPosted').mockImplementationOnce(() => {
+        throw new Error('killed');
+      });
+      await reviewOnce(store, deps);
+      expect(store.get(1)?.status).toBe('queued');
+      expect(store.postedFindings(REPO, 8)).toEqual([]);
+      const body = github.createReview.mock.calls[0]![1].body as string;
+      expect(body).toContain('<!-- verdictqa:review-id 1 -->');
+
+      claude.mockClear();
+      github.findReview.mockResolvedValue(URL);
+      await reviewOnce(store, deps);
+      expect(github.findReview).toHaveBeenCalledWith(
+        expect.anything(),
+        '<!-- verdictqa:review-id 1 -->',
+      );
+      expect(claude).not.toHaveBeenCalled();
+      expect(github.createReview).toHaveBeenCalledOnce();
+      expect(store.get(1)).toMatchObject({ status: 'done', reviewUrl: URL });
+      expect(store.postedFindings(REPO, 8)).toHaveLength(2);
+      expect(store.feedbackTargets(REPO)).toMatchObject([{ commentId: 555 }]);
+    });
+
+    it('reviews again, keeping one set of findings, when the post itself failed', async () => {
+      github.createReview.mockRejectedValueOnce(new Error('GitHub is down'));
+      await reviewOnce(store, deps);
+      await reviewOnce(store, deps);
+      expect(store.get(1)?.status).toBe('done');
+      expect(store.postedFindings(REPO, 8)).toHaveLength(2);
+      // Both attempts' calls (review, verify, overview) count in the budget.
+      expect(store.callsThisMonth(REPO)).toBe(6);
+    });
+
+    it('counts the calls of an attempt that failed', async () => {
+      github.createReview.mockResolvedValue(URL);
+      vi.spyOn(store, 'saveResult').mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+      await reviewOnce(store, deps);
+      expect(store.get(1)?.status).toBe('queued');
+      expect(store.callsThisMonth(REPO)).toBe(3);
+    });
+
+    it('reads the diff again when a push lands while reading the PR', async () => {
+      github.getPullRequest.mockResolvedValueOnce(at(SHA)).mockResolvedValue(at('new-head'));
+      await reviewOnce(store, deps);
+      expect(github.getPullDiff).toHaveBeenCalledTimes(2);
+      expect(checkout.mock.calls[0]![0]).toMatchObject({ sha: 'new-head' });
+      expect(github.createReview.mock.calls[0]![0]).toMatchObject({ sha: 'new-head' });
+    });
+
+    it('stops at a newer commit, posts what it found, and queues the rest', async () => {
+      const big = (file: string) =>
+        [
+          `diff --git a/${file} b/${file}`,
+          `--- a/${file}`,
+          `+++ b/${file}`,
+          '@@ -0,0 +1,900 @@',
+          ...Array.from({ length: 900 }, (_, i) => `+const value${i} = compute(some, args, ${i});`),
+          '',
+        ].join('\n');
+      github.getPullDiff.mockResolvedValue(big('src/a.js') + big('src/b.js'));
+      github.getPullRequest.mockResolvedValueOnce(at(SHA)).mockResolvedValueOnce(at(SHA));
+      github.getPullRequest.mockResolvedValue(at('new-head'));
+      await reviewOnce(store, deps);
+      const reviews = claude.mock.calls.filter(([r]) => r.label?.startsWith('review part'));
+      expect(reviews).toHaveLength(1);
+      expect(github.createReview.mock.calls[0]![0]).toMatchObject({ sha: SHA });
+      expect(github.createReview.mock.calls[0]![1].body).toContain(
+        '- `src/b.js`: a newer commit was pushed during the review',
+      );
+      expect(Object.keys(store.lastFileHashes(REPO, 8)!)).toEqual(['src/a.js']);
+      expect(store.queued()).toMatchObject([{ pr: 8, trigger: 'label' }]);
     });
   });
 

@@ -20,6 +20,7 @@ export function neutralize(text: string): string {
   return text
     .replace(/@(?=[A-Za-z0-9-])/g, '@​')
     .replaceAll(REVIEW_MARKER, '')
+    .replace(/<!-- verdictqa:review-id \d+ -->/g, '')
     .replaceAll('<!-- verdictqa:status -->', '')
     .replaceAll('<!-- verdictqa:status-end -->', '');
 }
@@ -68,7 +69,12 @@ export function levelLine({ level, source, requested, reasons, notes }: LevelInf
   return neutralize([`Level **${capitalise(level)}**`, how, ...notes].join(' · '));
 }
 
+/** Names the review in its body, so a retry can tell that it was already posted. */
+export const reviewIdMarker = (id: number) => `<!-- verdictqa:review-id ${id} -->`;
+
 export interface ReviewBodyInput {
+  /** The review's id in VerdictQA (see {@link reviewIdMarker}). */
+  id?: number;
   level?: LevelInfo;
   summary: string;
   inline: Finding[];
@@ -96,6 +102,7 @@ export interface ReviewBodyInput {
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export function reviewBody({
+  id,
   level,
   summary,
   inline,
@@ -125,7 +132,8 @@ export function reviewBody({
       : `**${plural(all.length, 'finding')}** in ${files} · ${counts}` +
         (general.length > 0 ? ` · ${inline.length} inline, ${general.length} below` : '');
 
-  const lines = [REVIEW_MARKER, '### VerdictQA code review', ''];
+  const marker = id === undefined ? REVIEW_MARKER : `${REVIEW_MARKER}\n${reviewIdMarker(id)}`;
+  const lines = [marker, '### VerdictQA code review', ''];
   if (level) lines.push(levelLine(level), '');
   if (summary.trim()) lines.push(neutralize(summary.trim()), '');
   lines.push(confidence === undefined ? tally : `${tally} · merge confidence **${confidence}/5**`);

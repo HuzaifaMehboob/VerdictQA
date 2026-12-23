@@ -36,6 +36,8 @@ export interface GitHubPort {
   installationToken(installationId: number): Promise<string>;
   /** Posts one review (summary + inline comments) on the PR's head commit. Returns its URL. */
   createReview(target: PrTarget, review: NewPullReview): Promise<string>;
+  /** The URL of our review whose body holds `marker`, when it was posted. */
+  findReview(target: PullTarget, marker: string): Promise<string | undefined>;
   /** The inline comments of one review, for reading their reactions later. */
   listReviewComments(
     target: PullTarget,
@@ -250,6 +252,23 @@ export function createGitHub({
         },
       );
       return data.html_url;
+    },
+
+    async findReview({ repo, pr, installationId }, marker) {
+      const octokit = await client(installationId);
+      const [owner, name] = repo.split('/') as [string, string];
+      for (let page = 1; ; page++) {
+        const { data } = await octokit.request(
+          'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews',
+          { owner, repo: name, pull_number: pr, per_page: 100, page },
+        );
+        // Only an App's own review counts: a person could paste the marker.
+        const found = data.find(
+          (review) => review.user?.type === 'Bot' && review.body?.includes(marker),
+        );
+        if (found) return found.html_url;
+        if (data.length < 100) return undefined;
+      }
     },
 
     async listReviewComments({ repo, pr, installationId }, reviewId) {
