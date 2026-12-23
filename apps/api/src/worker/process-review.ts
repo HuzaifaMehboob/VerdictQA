@@ -23,6 +23,7 @@ import {
   REVIEW_MARKER,
   reviewBody,
   reviewDiff,
+  reviewIdMarker,
   gitHistory,
   reviewSection,
   scoreRisk,
@@ -111,8 +112,14 @@ export async function processReview(review: Review, deps: ReviewDeps): Promise<s
     return skip(review, deps, 'reviews on push are off in the repo settings', true);
   }
 
-  const pull = await deps.github.getPullRequest(review);
-  const target = { ...review, sha: pull.headSha };
+  // An earlier attempt may have died after posting: never post the same review twice.
+  if (review.attempts > 1 && deps.reviews.hasSavedResult(review.id)) {
+    const posted = await deps.github.findReview(review, reviewIdMarker(review.id));
+    if (posted) return recoverPosted(review, posted, deps);
+  }
+
+  let pull = await deps.github.getPullRequest(review);
+  let target = { ...review, sha: pull.headSha };
   const running = (step: string) =>
     setStatus(review, { state: 'running', sha: pull.headSha, step }, deps);
 
@@ -137,7 +144,15 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
     return reviewUrl;
   }
 
-  const diff = deps.mask(await deps.github.getPullDiff(review));
+  let rawDiff = await deps.github.getPullDiff(review);
+  // A push between the two reads would put one commit's comments on another's diff.
+  const latest = await deps.github.getPullRequest(review);
+  if (latest.headSha !== pull.headSha) {
+    pull = latest;
+    target = { ...review, sha: pull.headSha };
+    rawDiff = await deps.github.getPullDiff(review);
+  }
+  const diff = deps.mask(rawDiff);
   // Rules come from the base commit: a PR must not rewrite the rules it is reviewed under.
   const rules = await deps.github.readFile({ ...target, sha: pull.baseSha }, RULES_FILE);
   const parsed = parseDiff(diff);
@@ -170,6 +185,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
   const dir = path.join(deps.root, 'runs', 'reviews', String(review.id));
   await rm(dir, { recursive: true, force: true });
   const usage = new UsageMeter(config.usage.maxPerRun);
+  let saved = false;
   try {
     // Only check the repo out when a file has changes not reviewed yet.
     const toReview = gated.filter(
@@ -236,6 +252,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       previous,
       log,
       onStep: running,
+      isStale: async () => (await deps.github.getPullRequest(review)).headSha !== pull.headSha,
     });
 
     // A push that only re-sent reviewed changes gets no new review (no noise, no calls).
@@ -248,6 +265,7 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
 
     const body = reviewBody({
       ...result,
+      id: review.id,
       reviewedFiles: result.files.length,
       unchangedFiles: result.unchanged.length,
       sha: pull.headSha,
@@ -255,19 +273,11 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       rulesChanged,
     });
     await running('Posting the review');
-    const reviewUrl = await deps.github.createReview(target, {
-      body,
-      comments: result.inline.map((finding) => ({
-        path: finding.path,
-        line: finding.line,
-        body: inlineCommentBody(finding),
-      })),
-    });
     const { total, calls } = usage.report();
-    deps.reviews.finish(review.id, {
+    // Saved first: if the worker dies between posting and saving, the retry must know.
+    deps.reviews.saveResult(review.id, {
       headSha: pull.headSha,
       summary: result.summary,
-      reviewUrl,
       usage: total,
       usageDetail: calls,
       confidence: result.confidence,
@@ -280,6 +290,16 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
         ...result.general.map((finding) => ({ ...finding, inline: false })),
       ],
     });
+    saved = true;
+    const reviewUrl = await deps.github.createReview(target, {
+      body,
+      comments: result.inline.map((finding) => ({
+        path: finding.path,
+        line: finding.line,
+        body: inlineCommentBody(finding),
+      })),
+    });
+    deps.reviews.markPosted(review.id, reviewUrl);
     log(
       `review ${review.id}: ${result.inline.length} inline, ${result.general.length} in summary, ${total.calls} model call(s)`,
     );
@@ -289,7 +309,22 @@ Not reviewed: ${reason}. It resets on the 1st, or raise it in the repo settings.
       // The review is posted: never leave the comment saying "Reviewing".
       await setStatus(review, { state: 'reviewed', sha: pull.headSha }, deps);
     });
+    // The parts a newer commit cut short are reviewed at that commit. The push usually
+    // queued a review already (this then adds nothing); on a PR without the label it did not.
+    if (result.stale) {
+      deps.reviews.add({
+        repo: review.repo,
+        pr: review.pr,
+        installationId: review.installationId,
+        trigger: review.trigger,
+        ...(review.requestedLevel && { level: review.requestedLevel }),
+      });
+    }
     return reviewUrl;
+  } catch (error) {
+    // The calls of a failed attempt were made: they count in the monthly budget.
+    if (!saved) deps.reviews.addUsage(review.id, usage.report().total);
+    throw error;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -385,16 +420,9 @@ async function afterReview(
   level: LevelInfo,
   deps: ReviewDeps,
 ): Promise<void> {
-  const reviewId = Number(/pullrequestreview-(\d+)/.exec(reviewUrl)?.[1]);
   let open = result.open;
-  if (reviewId && result.inline.length > 0) {
-    const comments = await deps.github.listReviewComments(review, reviewId);
-    const linked = comments.flatMap((comment) =>
-      comment.line === null
-        ? []
-        : [{ path: comment.path, line: comment.line, commentId: comment.id }],
-    );
-    deps.reviews.setCommentIds(review.id, linked);
+  if (result.inline.length > 0) {
+    const linked = await linkComments(review, reviewUrl, deps);
     // This run's inline findings get the id of the comment posted on their line.
     open = result.open.map((finding) => {
       if (finding.earlier || !finding.inline) return finding;
@@ -443,6 +471,32 @@ async function afterReview(
     if ((error as { status?: number }).status !== 403) throw error;
     deps.log?.(`review ${review.id}: no Check Run (the GitHub App needs the Checks permission)`);
   }
+}
+
+/** Ties the review's findings to their inline comments, to read reactions later. */
+async function linkComments(review: Review, reviewUrl: string, deps: ReviewDeps) {
+  const reviewId = Number(/pullrequestreview-(\d+)/.exec(reviewUrl)?.[1]);
+  if (!reviewId) return [];
+  const comments = await deps.github.listReviewComments(review, reviewId);
+  const linked = comments.flatMap((comment) =>
+    comment.line === null
+      ? []
+      : [{ path: comment.path, line: comment.line, commentId: comment.id }],
+  );
+  deps.reviews.setCommentIds(review.id, linked);
+  return linked;
+}
+
+/** Finishes a review that an earlier attempt posted before it stopped: no model call, no new post. */
+async function recoverPosted(review: Review, reviewUrl: string, deps: ReviewDeps): Promise<string> {
+  deps.reviews.markPosted(review.id, reviewUrl);
+  deps.log?.(`review ${review.id}: already posted by an earlier attempt, ${reviewUrl}`);
+  const { headSha } = deps.reviews.get(review.id)!;
+  await linkComments(review, reviewUrl, deps).catch((error: Error) =>
+    deps.log?.(`review ${review.id}: could not link its comments: ${error.message}`),
+  );
+  if (headSha) await setStatus(review, { state: 'reviewed', sha: headSha }, deps);
+  return reviewUrl;
 }
 
 /** Closes a review that will not run; the PR comment says why unless `quiet`. */

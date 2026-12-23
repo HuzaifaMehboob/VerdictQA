@@ -27,6 +27,7 @@ export {
   levelLine,
   neutralize,
   REVIEW_MARKER,
+  reviewIdMarker,
   reviewBody,
   reviewSection,
 } from './format';

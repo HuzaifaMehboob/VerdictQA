@@ -12,6 +12,7 @@ export type {
   FeedbackTarget,
   FindingInput,
   FinishReviewInput,
+  ReviewResultInput,
   NewReview,
   PostedFinding,
   Reaction,

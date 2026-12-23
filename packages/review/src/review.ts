@@ -49,6 +49,9 @@ import {
 } from './score';
 import { verifyFindings } from './verify';
 
+/** Why a file was left out when a push came in during the review. */
+export const NEWER_COMMIT = 'a newer commit was pushed during the review';
+
 /** About 15k tokens of numbered diff per model call. */
 export const DEFAULT_CHUNK_CHARS = 60_000;
 
@@ -95,6 +98,11 @@ export interface ReviewDiffOptions {
    * Its errors are ignored.
    */
   onStep?: (step: string) => void | Promise<void>;
+  /**
+   * Asked before every part but the first: true when a newer commit makes the rest pointless.
+   * Those parts are left for the next review; what was already found is still reported.
+   */
+  isStale?: () => Promise<boolean>;
 }
 
 export interface ReviewResult {
@@ -127,6 +135,8 @@ export interface ReviewResult {
   fileHashes: Record<string, string>;
   /** What the context pack did; missing when the review ran without it. */
   context?: ContextReport;
+  /** A push came in while it ran, and parts were left for the next review. */
+  stale: boolean;
 }
 
 /**
@@ -161,6 +171,7 @@ export async function reviewDiff({
   maxChunkChars = DEFAULT_CHUNK_CHARS,
   log = () => {},
   onStep = () => {},
+  isStale = async () => false,
 }: ReviewDiffOptions): Promise<ReviewResult> {
   const step = async (name: string) => {
     try {
@@ -265,10 +276,13 @@ export async function reviewDiff({
   // One part's failure must not throw away what the others found and cost.
   let calls = 0;
   let lastError: unknown;
+  let stale = false;
   const attempt = async (indexes: number[]): Promise<number[]> => {
     const failed: number[] = [];
     for (const index of indexes) {
-      if (calls >= reviewCalls) {
+      // Not knowing (GitHub did not answer) is no reason to stop.
+      stale ||= calls > 0 && (await isStale().catch(() => false));
+      if (stale || calls >= reviewCalls) {
         failed.push(index);
         continue;
       }
@@ -300,7 +314,9 @@ export async function reviewDiff({
     for (const file of part.files) missed.set(file.path, "over this review's call budget");
   }
   for (const index of failed) {
-    for (const file of chunks[index]!.files) missed.set(file.path, 'its part of the review failed');
+    for (const file of chunks[index]!.files) {
+      missed.set(file.path, stale ? NEWER_COMMIT : 'its part of the review failed');
+    }
   }
   for (const file of planned.skipped) missed.set(file.path, file.reason);
   const reviewedPaths = new Set(
@@ -414,6 +430,7 @@ export async function reviewDiff({
         .map((file) => [file.path, hashes.get(file.path)!]),
     ),
     ...(planned.report && { context: planned.report }),
+    stale,
   };
 }
 
