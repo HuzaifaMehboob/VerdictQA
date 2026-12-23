@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import {
   FallbackSource,
@@ -21,18 +21,35 @@ export interface GitSourceOptions {
 
 const gitEnv = () => ({ ...childEnv(() => false), GIT_TERMINAL_PROMPT: '0' });
 
-/** Reads head from the checkout and base with `git show`; never outside the repo. */
+/**
+ * Reads head from the checkout and base with `git show`; never outside the repo.
+ * A PR controls its own files, so a symlink in it is followed only when its target
+ * is inside the checkout: one to `/etc/passwd` or the App's key reads as missing.
+ */
 export function gitRepoReader({
   repoDir,
   baseSha,
   run = runProcess,
 }: GitSourceOptions): RepoReader {
   const root = path.resolve(repoDir);
+  const inside = (file: string, folder: string) => file.startsWith(`${folder}${path.sep}`);
   const cache = new Map<string, Promise<string | null>>();
+  // Resolved once: the checkout itself may sit behind a symlink (macOS's /tmp does).
+  let realRoot: Promise<string> | undefined;
+  const readHead = async (absolute: string): Promise<string | null> => {
+    try {
+      const target = await realpath(absolute);
+      return inside(target, await (realRoot ??= realpath(root)))
+        ? await readFile(target, 'utf8')
+        : null;
+    } catch {
+      return null;
+    }
+  };
   const read = async (rev: Rev, file: string): Promise<string | null> => {
     const absolute = path.resolve(root, file);
-    if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) return null;
-    if (rev === 'head') return readFile(absolute, 'utf8').catch(() => null);
+    if (!inside(absolute, root)) return null;
+    if (rev === 'head') return readHead(absolute);
     const relative = path.relative(root, absolute).split(path.sep).join('/');
     const output = await run('git', ['show', `${baseSha}:${relative}`], {
       cwd: root,

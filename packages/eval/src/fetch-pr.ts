@@ -102,6 +102,8 @@ async function checkout(
   }
   await mkdir(dir, { recursive: true });
   await git(['init', '-q']);
+  // As in the worker's checkout: a PR's symlinks must not lead out of it.
+  await git(['config', 'core.symlinks', 'false']);
   // Base too, so the review-pack flow can read old versions with `git show`.
   const url = `https://github.com/${entry.repo}.git`;
   await git(['fetch', '-q', '--depth', '1', url, entry.headSha, entry.baseSha]);

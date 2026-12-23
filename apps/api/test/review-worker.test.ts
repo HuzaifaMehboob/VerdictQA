@@ -1,8 +1,23 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openDb, ReviewStore, setRepoEnabled, type Db, type Reaction } from '@qa/db';
-import type { AskClaudeRequest, ClaudeAnswer, ProcessRunner } from '@qa/engine';
+import {
+  runProcess,
+  type AskClaudeRequest,
+  type ClaudeAnswer,
+  type ProcessRunner,
+} from '@qa/engine';
+import { LEVEL_PROFILES } from '@qa/review';
 import type { LoadedConfig } from '@qa/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubPort } from '../src/github/github-app';
@@ -13,6 +28,8 @@ import { testConfig } from './test-config';
 const REPO = 'acme/shop';
 const SHA = 'abcdef1234567890';
 const BASE_SHA = '0123456789abcdef';
+/** Where the PR branched off: older than the base branch's tip. */
+const MERGE_BASE_SHA = 'fedcba9876543210';
 const DIFF = [
   'diff --git a/src/cart.js b/src/cart.js',
   '--- a/src/cart.js',
@@ -63,6 +80,7 @@ describe('reviewOnce', () => {
         branch: 'feature/add-tax',
         labels: [] as string[],
       })),
+      mergeBase: vi.fn(async () => MERGE_BASE_SHA),
       getPullDiff: vi.fn(async () => DIFF),
       readFile: vi.fn(async () => undefined),
       installationToken: vi.fn(async () => 'ghs_token'),
@@ -909,6 +927,37 @@ describe('reviewOnce', () => {
     });
   });
 
+  describe('with the context pack on', () => {
+    const { context } = LEVEL_PROFILES.medium;
+    beforeEach(() => {
+      context.mode = 'pack';
+      deps.contextSource = vi.fn(async () => ({ source: {} as never }));
+    });
+    afterEach(() => {
+      context.mode = 'off';
+    });
+
+    it('compares code with the commit the PR branched from, but reads rules from the base branch', async () => {
+      await reviewOnce(store, deps);
+      expect(github.mergeBase).toHaveBeenCalledWith(expect.anything(), BASE_SHA, SHA);
+      expect(checkout.mock.calls[0]![0]).toMatchObject({ baseSha: MERGE_BASE_SHA });
+      expect(deps.contextSource).toHaveBeenCalledWith(
+        expect.objectContaining({ baseSha: MERGE_BASE_SHA }),
+      );
+      expect(github.readFile).toHaveBeenCalledWith(
+        expect.objectContaining({ sha: BASE_SHA }),
+        '.verdictqa/rules.md',
+      );
+    });
+
+    it('uses the base branch when GitHub gives no merge base', async () => {
+      github.mergeBase.mockRejectedValue(new Error('not found'));
+      await reviewOnce(store, deps);
+      expect(checkout.mock.calls[0]![0]).toMatchObject({ baseSha: BASE_SHA });
+      expect(store.get(1)?.status).toBe('done');
+    });
+  });
+
   it('returns false when nothing is queued', async () => {
     await reviewOnce(store, deps);
     expect(await reviewOnce(store, deps)).toBe(false);
@@ -916,6 +965,34 @@ describe('reviewOnce', () => {
 });
 
 describe('checkoutCommit', () => {
+  it("checks out a PR's symlink as a text file, so nothing can follow it", async () => {
+    const top = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
+    const origin = path.join(top, 'origin');
+    const dir = path.join(top, 'checkout');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+        cwd: origin,
+        encoding: 'utf8',
+      }).trim();
+    mkdirSync(origin);
+    writeFileSync(path.join(top, 'key.pem'), 'outside');
+    git('init', '-q');
+    symlinkSync(path.join(top, 'key.pem'), path.join(origin, 'notes.ts'));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'link');
+    // The real git, with the GitHub URL pointed at the local repo.
+    const run: ProcessRunner = (command, args, options) =>
+      runProcess(
+        command,
+        args.map((arg) => (arg.startsWith('https://') ? origin : arg)),
+        options,
+      );
+    await checkoutCommit({ repo: REPO, sha: git('rev-parse', 'HEAD'), token: 't', dir, run });
+    expect(lstatSync(path.join(dir, 'notes.ts')).isSymbolicLink()).toBe(false);
+    expect(readFileSync(path.join(dir, 'notes.ts'), 'utf8')).toBe(path.join(top, 'key.pem'));
+    rmSync(top, { recursive: true, force: true });
+  });
+
   const BASE = 'b'.repeat(40);
   const header = `AUTHORIZATION: basic ${Buffer.from('x-access-token:ghs_secret').toString('base64')}`;
 
@@ -926,6 +1003,7 @@ describe('checkoutCommit', () => {
     const calls = run.mock.calls.map(([, args]) => args);
     expect(calls).toEqual([
       ['init', '-q'],
+      ['config', 'core.symlinks', 'false'],
       ['fetch', '-q', '--depth', '1', 'https://github.com/acme/shop.git', SHA, BASE],
       ['checkout', '-q', SHA],
     ]);
@@ -951,7 +1029,7 @@ describe('checkoutCommit', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'qa-checkout-'));
     const run = vi.fn<ProcessRunner>(async () => ({ code: 0, stdout: '', stderr: '' }));
     await checkoutCommit({ repo: REPO, sha: SHA, baseSha: SHA, token: 't', dir, run });
-    expect(run.mock.calls[1]![1].slice(-1)).toEqual([SHA]);
+    expect(run.mock.calls[2]![1].slice(-1)).toEqual([SHA]);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -971,7 +1049,7 @@ describe('checkoutCommit', () => {
       run,
       historyDepth: 300,
     });
-    expect(run.mock.calls[3]![1]).toEqual([
+    expect(run.mock.calls[4]![1]).toEqual([
       'fetch',
       '-q',
       '--filter=blob:none',

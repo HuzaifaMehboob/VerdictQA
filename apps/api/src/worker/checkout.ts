@@ -61,6 +61,9 @@ export async function checkoutCommit({
   };
   const shas = baseSha && baseSha !== sha ? [sha, baseSha] : [sha];
   await git(['init', '-q'], 'init');
+  // The PR's symlinks become small text files holding the target's path, so nothing
+  // that reads the checkout (the reviewer's Read tool included) can be led out of it.
+  await git(['config', 'core.symlinks', 'false'], 'config');
   await git(['fetch', '-q', '--depth', '1', `https://github.com/${repo}.git`, ...shas], 'fetch');
   await git(['checkout', '-q', sha], 'checkout');
   if (baseSha && historyDepth && historyDepth > 1) {

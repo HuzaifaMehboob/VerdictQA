@@ -76,10 +76,10 @@ describe('fetchPr', () => {
     expect(diff).toContain('diff --git');
     expect(dir).toBe(path.join(workDir, entry.id));
     const gitCalls = calls.filter((call) => call.command === 'git');
-    expect(gitCalls.map((call) => call.args[0])).toEqual(['init', 'fetch', 'checkout']);
+    expect(gitCalls.map((call) => call.args[0])).toEqual(['init', 'config', 'fetch', 'checkout']);
     for (const call of calls) expect(call.args.join(' ')).not.toContain(TOKEN);
     expect(gitCalls.every((call) => call.env?.GIT_CONFIG_COUNT === '1')).toBe(true);
-    expect(gitCalls[1]!.args).toContain('https://github.com/acme/widgets.git');
+    expect(gitCalls[2]!.args).toContain('https://github.com/acme/widgets.git');
   });
 
   it('works without a login, for public repos', async () => {
