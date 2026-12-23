@@ -114,14 +114,14 @@ Hosted AI reviewers such as [CodeRabbit](https://www.coderabbit.ai),
 and [Cursor Bugbot](https://cursor.com/bugbot) are mature products. VerdictQA
 is younger and narrower. Here is where it differs:
 
-|                            | VerdictQA                                                                             | Hosted AI reviewers                                             |
-| -------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| **Where it runs**          | Your machine or server (Docker)                                                       | The vendor's cloud. Some offer self-hosting on enterprise plans |
-| **Who pays for the model** | You, directly: your Anthropic API key or Claude plan                                  | Included in a per-seat or per-review plan                       |
-| **Tests the running app**  | Yes: Playwright tests per acceptance criterion, on the PR's preview, with screenshots | No: they review the code                                        |
-| **Codebase context**       | Reads the PR's checkout with search tools                                             | Often a full index of the repository                            |
-| **Git hosts**              | GitHub only                                                                           | Usually several                                                 |
-| **Maturity**               | Beta, one maintainer                                                                  | Production, large teams                                         |
+|                            | VerdictQA                                                                                    | Hosted AI reviewers                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Where it runs**          | Your machine or server (Docker)                                                              | The vendor's cloud. Some offer self-hosting on enterprise plans                                                                          |
+| **Who pays for the model** | You, directly: your Anthropic API key or Claude plan                                         | Included in a per-seat or per-review plan                                                                                                |
+| **Tests the running app**  | Yes: a verdict per Jira acceptance criterion, on the PR's deployed preview, with screenshots | Some do: [Greptile's TREX](https://www.greptile.com/docs/trex/overview) runs the app in its own sandbox and tests the flows a PR affects |
+| **Codebase context**       | Reads the PR's checkout with search tools                                                    | Often a full index of the repository                                                                                                     |
+| **Git hosts**              | GitHub only                                                                                  | Usually several                                                                                                                          |
+| **Maturity**               | Beta, one maintainer                                                                         | Production, large teams                                                                                                                  |
 
 **Pick VerdictQA if** you want code review and acceptance-criteria testing in
 one place, your code must stay on your own infrastructure, or you already pay
